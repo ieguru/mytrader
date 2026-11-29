@@ -851,7 +851,7 @@ class ChartPlotter:
     def plot_macd_panel(ax, df):
         set_panel_style(
             ax,
-            "3. 일간·주간·월간 MACD Oscillator (주·월간은 당일까지 반영)",
+            "3. 일간 MACD / 주간(5일)·월간(20일) 마감 MACD Oscillator",
             "MACD\nOscillator",
         )
 

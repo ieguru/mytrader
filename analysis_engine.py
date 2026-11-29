@@ -142,11 +142,43 @@ TRADING_COST_PCT = 0.30        # 0.3% (퍼센트 포인트)
 
 
 # 시간 단위별 MACD 파라미터 (한 곳에서만 관리)
+# 주간·월간 봉을 '거래일 수'로 정의합니다.
+#   주간 = 직전 5거래일, 월간 = 직전 20거래일
+WEEK_BARS = 5
+MONTH_BARS = 20
+
 MACD_TIMEFRAME_PARAMS = {
     "daily": {"fast": 12, "slow": 26, "signal": 9},
     "weekly": {"fast": 5, "slow": 13, "signal": 5},
     "monthly": {"fast": 3, "slow": 7, "signal": 3},
 }
+
+
+def _block_ids(length, block_size):
+    """거래일 위치를 block_size 단위 봉 번호로 바꿉니다."""
+    return np.arange(length) // max(1, int(block_size))
+
+
+def _close_mask(length, block_size):
+    """
+    각 행이 '봉 마감일'인지 표시합니다.
+
+    - 봉의 마지막 거래일이면 True
+    - 데이터 마지막 행은 그 봉이 가득 찼을 때만 True
+      (진행 중인 봉은 아직 마감되지 않은 것으로 봅니다)
+    """
+    blocks = _block_ids(length, block_size)
+    mask = np.zeros(length, dtype=bool)
+
+    if length == 0:
+        return mask
+
+    mask[:-1] = blocks[:-1] != blocks[1:]
+
+    # 마지막 봉이 가득 찼는지 (예: 5일 봉에서 len % 5 == 0)
+    mask[-1] = (length % int(block_size)) == 0
+
+    return mask
 
 
 def _macd_step(
@@ -264,13 +296,15 @@ class TechnicalIndicator:
         )
 
     @staticmethod
-    def as_of_macd(df, freq, timeframe, price_col="종가"):
+    def as_of_macd(df, block_size, timeframe, price_col="종가"):
         """
         해당일까지의 값만으로 주봉·월봉 MACD를 계산합니다.
 
+        봉은 달력(주/월)이 아니라 거래일 수로 묶습니다.
+        한 봉 = block_size 거래일(주간 5일, 월간 20일)입니다.
+
         진행 중인 봉은 '그날 종가까지의 미완성 봉'으로 계산하므로
-        값이 매일 갱신되고, 그 주의 금요일 종가·그 달의 월말 종가 같은
-        미래 정보는 쓰지 않습니다.
+        값이 매일 갱신되고, 아직 오지 않은 날의 종가는 쓰지 않습니다.
 
         계산 방식
             직전에 확정된 봉까지의 EMA 상태를 이어받아,
@@ -287,7 +321,9 @@ class TechnicalIndicator:
         alpha_signal = 2.0 / (params["signal"] + 1.0)
 
         close = pd.to_numeric(df[price_col], errors="coerce").to_numpy(dtype=float)
-        periods = df.index.to_period(freq)
+
+        # 거래일 위치를 block_size 단위로 묶어 봉 번호를 만듭니다.
+        blocks = np.arange(len(df)) // int(block_size)
 
         total = len(df)
 
@@ -298,7 +334,7 @@ class TechnicalIndicator:
         # 직전 확정 봉까지의 상태
         base_fast = base_slow = base_signal = np.nan
 
-        previous_period = None
+        previous_block = None
         last_price = np.nan
 
         for index in range(total):
@@ -307,9 +343,9 @@ class TechnicalIndicator:
             if not np.isfinite(price):
                 continue
 
-            period = periods[index]
+            block = blocks[index]
 
-            if previous_period is not None and period != previous_period:
+            if previous_block is not None and block != previous_block:
                 # 직전 봉이 끝났으므로 그 봉의 마지막 종가로 상태를 확정
                 base_fast, base_slow, _, base_signal = _macd_step(
                     base_fast,
@@ -337,7 +373,7 @@ class TechnicalIndicator:
             oscillator_out[index] = value_macd - value_signal
 
             last_price = price
-            previous_period = period
+            previous_block = block
 
         return pd.DataFrame(
             {
@@ -349,17 +385,85 @@ class TechnicalIndicator:
         )
 
     @staticmethod
+    def completed_bar_macd(df, block_size, timeframe, price_col="종가"):
+        """
+        '봉 마감값'으로 계산한 MACD입니다(봉 번호를 인덱스로 반환).
+
+        각 봉의 마지막 종가만 이어 붙여 MACD를 계산하므로,
+        확정된 봉의 값만 담깁니다.
+        """
+        close = pd.to_numeric(df[price_col], errors="coerce")
+        blocks = _block_ids(len(df), block_size)
+
+        bars = (
+            close.groupby(blocks)
+            .last()
+            .to_frame(name="종가")
+        )
+
+        return TechnicalIndicator.macd(
+            bars,
+            timeframe=timeframe,
+        )
+
+    @staticmethod
+    def bar_macd_display(df, block_size, timeframe, price_col="종가"):
+        """
+        봉 마감 기준 MACD를 각 거래일에 배정합니다.
+
+        - 마감일: 그 봉의 확정값
+        - 그 밖의 날: 직전에 확정된 봉의 값
+        - 마지막 행(오늘): 현재까지의 값(진행 중 봉의 잠정값)
+        """
+        completed = TechnicalIndicator.completed_bar_macd(
+            df,
+            block_size,
+            timeframe,
+            price_col,
+        )
+
+        blocks = _block_ids(len(df), block_size)
+        is_close = _close_mask(len(df), block_size)
+
+        # 마감일이면 이번 봉, 아니면 직전 봉의 확정값을 씁니다.
+        last_done = np.where(is_close, blocks, blocks - 1)
+
+        out = {}
+
+        for column in ("MACD", "Signal", "Oscillator"):
+            out[column] = np.array(
+                completed[column]
+                .reindex(last_done)
+                .to_numpy(dtype=float),
+                dtype=float,
+                copy=True,
+            )
+
+        # 오늘(마지막 행)은 현재까지의 값으로 덮어씁니다.
+        if len(df):
+            live = TechnicalIndicator.as_of_macd(
+                df,
+                block_size,
+                timeframe,
+                price_col,
+            )
+
+            for column in ("MACD", "Signal", "Oscillator"):
+                out[column][-1] = float(live[column].iloc[-1])
+
+        return pd.DataFrame(out, index=df.index)
+
+    @staticmethod
     def add_weekly_macd(df):
         """
-        주간 MACD를 '해당일까지' 기준으로 추가합니다.
+        주간 MACD를 '직전 5거래일 봉의 마감값' 기준으로 추가합니다.
 
-        월요일에는 월요일 종가까지, 금요일에는 그 주 전체로 계산한 값이
-        붙습니다. 그 주 금요일 종가를 미리 쓰지 않으므로 미래 정보가
-        섞이지 않습니다. 표시값과 신호 판정이 같은 값을 씁니다.
+        봉이 마감된 날부터 다음 봉 마감일까지 그 확정값을 유지하고,
+        오늘(마지막 행)만 현재까지의 값으로 표시합니다.
         """
-        weekly = TechnicalIndicator.as_of_macd(
+        weekly = TechnicalIndicator.bar_macd_display(
             df,
-            "W-FRI",
+            WEEK_BARS,
             "weekly",
         )
 
@@ -374,14 +478,13 @@ class TechnicalIndicator:
     @staticmethod
     def add_monthly_macd(df):
         """
-        월간 MACD를 '해당일까지' 기준으로 추가합니다.
+        월간 MACD를 '직전 20거래일 봉의 마감값' 기준으로 추가합니다.
 
-        월초에는 그날 종가까지, 월말에는 그 달 전체로 계산한 값이 붙습니다.
-        그 달 월말 종가를 미리 쓰지 않으므로 미래 정보가 섞이지 않습니다.
+        주간과 같은 규칙이며, 오늘(마지막 행)만 현재까지의 값으로 표시합니다.
         """
-        monthly = TechnicalIndicator.as_of_macd(
+        monthly = TechnicalIndicator.bar_macd_display(
             df,
-            "M",
+            MONTH_BARS,
             "monthly",
         )
 
@@ -424,42 +527,37 @@ class SignalGenerator:
         return trend
 
     @staticmethod
-    def as_of_period_trend(df, oscillator_col, freq, label):
+    def bar_period_trend(df, oscillator_col, block_size, label):
         """
-        진행 중인 봉을 포함한 오실레이터를 '직전 확정 봉' 값과 비교해
-        추세(+1/-1/0)를 매일 계산합니다.
+        봉 마감값의 변화로 추세(+1/-1/0)를 정합니다.
 
-        기준이 되는 '직전 확정 봉' 값은 이미 알려진 값이므로
-        미래 정보를 쓰지 않습니다.
-
-        기존 구현은 각 봉의 마지막 값(그 주 금요일 종가로 계산한 값)을
-        그 봉의 첫 거래일에 배정해, 주 초반에 아직 확정되지 않은
-        값을 쓰는 문제가 있었습니다.
+        추세는 각 봉이 마감될 때 확정되어 다음 봉 마감일까지 유지되므로,
+        이 추세를 쓰는 매매 신호는 자연히 '마감일'에만 발생합니다.
+        마감되지 않은 봉(오늘)은 추세 판정에 쓰지 않습니다.
         """
         df = df.copy()
 
-        periods = df.index.to_period(freq)
+        blocks = _block_ids(len(df), block_size)
+        is_close = _close_mask(len(df), block_size)
+        last_done = np.where(is_close, blocks, blocks - 1)
 
         values = pd.to_numeric(
             df[oscillator_col],
             errors="coerce",
         )
 
-        # 각 봉의 마지막 값 = 그 봉이 확정될 때의 값
-        period_last = values.groupby(periods).last()
+        # 봉별 마감 오실레이터
+        per_bar = values.groupby(blocks).last()
 
-        # 직전 확정 봉 값 (한 칸 뒤로 밀어 이번 봉에서는 쓰지 않음)
-        reference = period_last.shift(1).reindex(periods).to_numpy(dtype=float)
+        # 봉 단위 추세
+        trend_bar = SignalGenerator.calculate_trend(per_bar)
 
-        current = values.to_numpy(dtype=float)
-        change = current - reference
-
-        trend = np.zeros(len(df), dtype=int)
-
-        valid = np.isfinite(change)
-
-        trend[valid & (change > 0)] = 1
-        trend[valid & (change < 0)] = -1
+        trend = (
+            trend_bar.reindex(last_done)
+            .fillna(0)
+            .astype(int)
+            .to_numpy()
+        )
 
         df[label] = trend
 
@@ -467,21 +565,21 @@ class SignalGenerator:
 
     @staticmethod
     def maintain_weekly_trend(df):
-        """주간 추세를 직전 확정 주봉과 비교해 매일 갱신합니다."""
-        return SignalGenerator.as_of_period_trend(
+        """주간 추세를 주봉 마감값 변화로 정합니다(마감일 확정)."""
+        return SignalGenerator.bar_period_trend(
             df,
             "Weekly_Oscillator",
-            "W-FRI",
+            WEEK_BARS,
             "Weekly_Trend",
         )
 
     @staticmethod
     def maintain_monthly_trend(df):
-        """월간 추세를 직전 확정 월봉과 비교해 매일 갱신합니다."""
-        return SignalGenerator.as_of_period_trend(
+        """월간 추세를 월봉 마감값 변화로 정합니다(마감일 확정)."""
+        return SignalGenerator.bar_period_trend(
             df,
             "Monthly_Oscillator",
-            "M",
+            MONTH_BARS,
             "Monthly_Trend",
         )
 
