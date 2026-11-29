@@ -1,4 +1,4 @@
-﻿# batch_daily.py
+# batch_daily.py
 """
 매일 정해진 시각에 모든 종목을 분석하는 배치입니다.
 (예: GitHub Actions cron 20:01 KST — .github/workflows/daily-analysis.yml)
@@ -328,8 +328,8 @@ def main(notify=True):
                 "종목코드": ticker,
                 "상태": "완료",
                 "기준일": latest.get("기준일"),
-                "신호": latest.get("Weekly+Monthly 신호"),
-                "신호일": latest.get("Weekly+Monthly 신호일"),
+                "신호": latest.get("월MO"),
+                "신호일": latest.get("월MO일"),
                 "종가": latest.get("종가"),
                 "PER": latest.get("PER"),
                 "차트": f"img/{chart_name}",

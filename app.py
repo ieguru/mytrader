@@ -745,10 +745,10 @@ def build_recent_signal_status(data, latest):
 
     status.update({
         "기준일": reference.strftime("%Y-%m-%d"),
-        "Weekly 신호": weekly_signal,
-        "Weekly 신호일": weekly_date,
-        "Weekly+Monthly 신호": combined_signal,
-        "Weekly+Monthly 신호일": combined_date,
+        "주MO": weekly_signal,
+        "주MO일": weekly_date,
+        "월MO": combined_signal,
+        "월MO일": combined_date,
         "신호 조회 시작일": start_date.strftime("%Y-%m-%d"),
         "신호 조회 종료일": reference.strftime("%Y-%m-%d"),
         "신호 조회 일수": RECENT_SIGNAL_DAYS,
@@ -1298,7 +1298,7 @@ def render_nomad_buy_table(results):
     head = (
         '<div class="nomad-wrap">'
         '<div class="nomad-head">'
-        '<span class="nomad-title">🐪 유목민 신호 종목</span>'
+        '<span class="nomad-title">🐪 유목민 종목</span>'
         f"{count_html}"
         "</div>"
         '<div class="nomad-rule">'
@@ -1338,8 +1338,8 @@ def collect_strategy_stats(result):
     entries = [
         ("유목민 매수", nomad, "신호 다음날 시가 진입"),
         ("유목민 매도", nomad_sell, "신호 다음날 시가 진입(하락이 +)"),
-        ("이동평균 매수", ma.get("매수"), "MA5가 MA20을 상향 돌파 — 다음날 시가 진입, 상승이 +"),
-        ("이동평균 매도", ma.get("매도"), "음봉 + 종가≤MA5 — 다음날 시가 청산, 하락이 +"),
+        ("MA5+MA20 매수", ma.get("매수"), "MA5가 MA20을 상향 돌파 — 다음날 시가 진입, 상승이 +"),
+        ("MA5+MA20 매도", ma.get("매도"), "음봉 + 종가≤MA5 — 다음날 시가 청산, 하락이 +"),
         ("쌍바닥 매수", bottom, "넥라인 돌파 다음날 시가 진입"),
         ("쌍고점 매도", top, "넥라인 이탈 다음날 시가 진입(하락이 +)"),
     ]
@@ -1466,21 +1466,21 @@ def render_results_overview(results):
 
         weekly_html = signal_html(
             latest.get(
-                "Weekly 신호",
+                "주MO",
                 "신호 없음",
             ),
-            latest.get("Weekly 신호일"),
+            latest.get("주MO일"),
             latest.get("기준일"),
             compact=True,
         )
 
         combined_html = signal_html(
             latest.get(
-                "Weekly+Monthly 신호",
+                "월MO",
                 "신호 없음",
             ),
             latest.get(
-                "Weekly+Monthly 신호일"
+                "월MO일"
             ),
             latest.get("기준일"),
             compact=True,
@@ -1489,11 +1489,11 @@ def render_results_overview(results):
         nomad_pills = []
 
         for state_key, date_key, elapsed_key, css in (
-            ("유목민 신호", "유목민 신호일", "유목민 신호 경과일", "is-buy"),
+            ("유목민", "유목민일", "유목민 경과일", "is-buy"),
             (
-                "유목민 매도 신호",
-                "유목민 매도 신호일",
-                "유목민 매도 신호 경과일",
+                "유목민 매도",
+                "유목민 매도일",
+                "유목민 매도 경과일",
                 "is-sell",
             ),
         ):
@@ -1526,8 +1526,8 @@ def render_results_overview(results):
             else '<span class="ov-nomad-none">—</span>'
         )
 
-        double_state = latest.get("더블 신호")
-        double_date = latest.get("더블 신호일")
+        double_state = latest.get("더블패턴")
+        double_date = latest.get("더블패턴일")
 
         if double_state in ("매수", "매도") and double_date:
             double_kind = "buy" if double_state == "매수" else "sell"
@@ -1704,11 +1704,11 @@ def render_results_overview(results):
         '<table class="stock-overview-table">'
         '<thead><tr>'
         '<th>종목</th>'
-        '<th>유목민 신호</th>'
+        '<th>유목민</th>'
         '<th>더블 패턴<span class="th-note">참고</span></th>'
-        '<th>주간 신호</th>'
-        '<th>주·월간 신호</th>'
-        '<th>일·주·월간 신호</th>'
+        '<th>주MO</th>'
+        '<th>월MO</th>'
+        '<th>일·주·월MO</th>'
         '</tr></thead><tbody>'
         + "".join(rows)
         + '</tbody></table></div>'
@@ -2376,24 +2376,24 @@ def render_stock_result(result, position):
             render_trend_lights(latest)
 
     # -----------------------------------------------------
-    # 두 번째 줄: 유목민 신호 / 최근 7일 주간·결합 신호
+    # 두 번째 줄: 유목민 / 최근 7일 주간·결합 신호
     # -----------------------------------------------------
 
     nomad_column, double_column, weekly_column, combined_column = st.columns(4)
 
     with nomad_column:
-        buy_active = latest.get("유목민 신호") == "매수"
-        sell_active = latest.get("유목민 매도 신호") == "매도"
+        buy_active = latest.get("유목민") == "매수"
+        sell_active = latest.get("유목민 매도") == "매도"
 
         if buy_active:
             card_signal = "매수"
-            card_date = latest.get("유목민 신호일")
-            card_elapsed = latest.get("유목민 신호 경과일")
+            card_date = latest.get("유목민일")
+            card_elapsed = latest.get("유목민 경과일")
             card_direction = "buy"
         elif sell_active:
             card_signal = "매도"
-            card_date = latest.get("유목민 매도 신호일")
-            card_elapsed = latest.get("유목민 매도 신호 경과일")
+            card_date = latest.get("유목민 매도일")
+            card_elapsed = latest.get("유목민 매도 경과일")
             card_direction = "sell"
         else:
             card_signal = "신호 없음"
@@ -2402,7 +2402,7 @@ def render_stock_result(result, position):
             card_direction = "buy"
 
         render_nomad_signal_card(
-            title="유목민 신호",
+            title="유목민",
             signal=card_signal,
             signal_date=card_date,
             elapsed_days=card_elapsed,
@@ -2411,39 +2411,39 @@ def render_stock_result(result, position):
 
     with double_column:
         render_signal_card(
-            title="더블패턴 신호",
+            title="더블패턴",
             signal=latest.get(
-                "더블 신호",
+                "더블패턴",
                 "신호 없음",
             ),
             signal_date=latest.get(
-                "더블 신호일"
+                "더블패턴일"
             ),
             reference_date=reference_date,
         )
 
     with weekly_column:
         render_signal_card(
-            title="주간 신호",
+            title="주MO",
             signal=latest.get(
-                "Weekly 신호",
+                "주MO",
                 "신호 없음",
             ),
             signal_date=latest.get(
-                "Weekly 신호일"
+                "주MO일"
             ),
             reference_date=reference_date,
         )
 
     with combined_column:
         render_signal_card(
-            title="주·월간 신호",
+            title="월MO",
             signal=latest.get(
-                "Weekly+Monthly 신호",
+                "월MO",
                 "신호 없음",
             ),
             signal_date=latest.get(
-                "Weekly+Monthly 신호일"
+                "월MO일"
             ),
             reference_date=reference_date,
         )
@@ -2457,7 +2457,7 @@ def render_stock_result(result, position):
 
     st.markdown("### 최근 매매 신호")
 
-    st.markdown("**주간 신호**")
+    st.markdown("**주MO**")
 
     weekly_signals = result["weekly_signals"].head(
         RECENT_SIGNAL_LIMIT
@@ -2466,7 +2466,7 @@ def render_stock_result(result, position):
     if weekly_signals.empty:
         st.info(
             "해당 기간에 발생한 "
-            "주간 매매 신호가 없습니다."
+            "주MO 매매 신호가 없습니다."
         )
 
     else:
@@ -2476,7 +2476,7 @@ def render_stock_result(result, position):
             use_container_width=True,
         )
 
-    st.markdown("**주·월간 신호**")
+    st.markdown("**월MO**")
 
     combined_signals = result["combined_signals"].head(
         RECENT_SIGNAL_LIMIT
@@ -2485,7 +2485,7 @@ def render_stock_result(result, position):
     if combined_signals.empty:
         st.info(
             "해당 기간에 발생한 "
-            "주·월간 신호가 없습니다."
+            "월MO 신호가 없습니다."
         )
 
     else:
@@ -2577,9 +2577,10 @@ def render_stock_result(result, position):
     st.markdown("### 거래 기록")
 
     strategy_names = {
-        "Weekly": "주간 신호",
-        "Weekly+Monthly": "주·월간 신호",
-        "MA_Cross": "이동평균 신호",
+        "Weekly": "주MO",
+        "Weekly+Monthly": "월MO",
+        "MA_Cross": "MA5+MA20",
+        "Weekly_MA5": "주MO(+MA5)",
     }
 
     trades_by_strategy = result.get(
@@ -3438,10 +3439,10 @@ with st.sidebar:
                         "ticker": "000000",
                         "latest": {"종목명": "저장진단", "기준일": "2026-01-01",
                                    "종가": 1.0, "PER": None, "PER 분기": None,
-                                   "Weekly 신호": "신호 없음",
-                                   "Weekly+Monthly 신호": "신호 없음",
-                                   "Weekly 신호일": None,
-                                   "Weekly+Monthly 신호일": None,
+                                   "주MO": "신호 없음",
+                                   "월MO": "신호 없음",
+                                   "주MO일": None,
+                                   "월MO일": None,
                                    "신호 조회 일수": RECENT_SIGNAL_DAYS},
                         "messages": [],
                         "image_filename": None,
@@ -3646,7 +3647,7 @@ def render_run_status(results, saved_at, source):
 
         signal_count = sum(
             1 for row in done
-            if row["latest"].get("Weekly+Monthly 신호") in ("매수", "매도")
+            if row["latest"].get("월MO") in ("매수", "매도")
         )
 
         info_cols[0].metric("종목 수", f"{len(results)}개")

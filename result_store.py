@@ -54,6 +54,43 @@ from pathlib import Path
 import pandas as pd
 from PIL import Image
 
+# 옛 스냅샷(키 이름 변경 전)을 읽을 때 새 키로 옮겨 줍니다.
+LEGACY_LATEST_KEYS = {
+    "유목민 신호": "유목민",
+    "유목민 신호일": "유목민일",
+    "유목민 신호 경과일": "유목민 경과일",
+    "유목민 신호 음봉일수": "유목민 음봉일수",
+    "유목민 매도 신호": "유목민 매도",
+    "유목민 매도 신호일": "유목민 매도일",
+    "유목민 매도 신호 경과일": "유목민 매도 경과일",
+    "더블 신호": "더블패턴",
+    "더블 신호일": "더블패턴일",
+    "Weekly 신호": "주MO",
+    "Weekly 신호일": "주MO일",
+    "Weekly+Monthly 신호": "월MO",
+    "Weekly+Monthly 신호일": "월MO일",
+    "Weekly+MA5 신호": "주MO(+MA5)",
+    "Weekly+MA5 신호일": "주MO(+MA5)일",
+    "당일 Weekly 신호": "당일 주MO",
+    "당일 Weekly+Monthly 신호": "당일 월MO",
+    "당일 Weekly+MA5 신호": "당일 주MO(+MA5)",
+}
+
+
+def migrate_keys(value):
+    """dict 안의 옛 키를 새 키로 바꿉니다(중첩 구조 전체)."""
+    if isinstance(value, dict):
+        return {
+            LEGACY_LATEST_KEYS.get(key, key): migrate_keys(item)
+            for key, item in value.items()
+        }
+
+    if isinstance(value, list):
+        return [migrate_keys(item) for item in value]
+
+    return value
+
+
 SNAPSHOT_VERSION = 16
 
 # 미리보기 설정 (스냅샷 1건이 수 MB를 넘지 않도록)
@@ -62,10 +99,10 @@ PREVIEW_QUALITIES = (82, 75, 68, 60, 52, 44)
 PREVIEW_TARGET_BYTES = 320_000
 
 REQUIRED_LATEST_KEYS = {
-    "Weekly 신호",
-    "Weekly+Monthly 신호",
-    "Weekly 신호일",
-    "Weekly+Monthly 신호일",
+    "주MO",
+    "월MO",
+    "주MO일",
+    "월MO일",
     "신호 조회 일수",
     "PER",
     "PER 분기",
@@ -720,7 +757,7 @@ class FallbackStore:
                 continue
 
             if data:
-                return data
+                return migrate_keys(data)
 
         return None
 

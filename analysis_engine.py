@@ -1576,7 +1576,7 @@ def recent_nomad_signal(df, days=NOMAD_RECENT_WINDOW, direction="buy"):
     """
     최근 days일(달력일) 안에 발생한 마지막 유목민 매수 신호를 돌려줍니다.
 
-    전체 결과 요약의 '유목민 신호' 열에서 사용합니다.
+    전체 결과 요약의 '유목민' 열에서 사용합니다.
     신호가 없거나 데이터가 모자라면 신호 없음입니다.
     """
     result = {
@@ -2291,7 +2291,7 @@ def add_nomad_signal(df, **kwargs):
 
 def add_nomad_sell_signal(df, **kwargs):
     """
-    유목민 매도 신호(0/1)를 '유목민매도신호' 컬럼으로 추가합니다.
+    유목민 매도(0/1)를 '유목민매도신호' 컬럼으로 추가합니다.
 
     차트의 매도 별표와 성과 집계가 이 컬럼을 씁니다.
     매도 전용 급감 기준(NOMAD_SELL_DRY_RATIO)을 기본값으로 씁니다.
@@ -2421,7 +2421,7 @@ def detect_nomad_sell(
     dry_days=NOMAD_DRY_DAYS,
 ):
     """
-    마지막 거래일 기준 유목민 매도 신호를 판정합니다. (매수 규칙의 대칭)
+    마지막 거래일 기준 유목민 매도를 판정합니다. (매수 규칙의 대칭)
 
     최근 3거래일 이내에 '전일 대비 거래량 2배 이상 + 하락'이 나오고,
     그 뒤 1~2일 연속 양봉이면서 거래량이 줄면 매도 신호로 봅니다.
@@ -2847,28 +2847,28 @@ def analyze_frame(
     strategies = [
         (
             "Weekly",
-            "주간 신호",
+            "주MO",
             "Weekly",
             None,
             None,
         ),
         (
             "Weekly+Monthly",
-            "주·월간 신호",
+            "월MO",
             "Weekly_Monthly",
             None,
             None,
         ),
         (
             "MA_Cross",
-            "이동평균 신호",
+            "MA5+MA20",
             "MA_Cross",
             "이동평균매수",
             "이동평균매도",
         ),
         (
             "Weekly_MA5",
-            "주간MACD+MA5기울기 신호",
+            "주MO(+MA5)",
             "Weekly_MA5",
             None,
             None,
@@ -2961,12 +2961,12 @@ def analyze_frame(
 
         # 기존 app.py가 읽는 키입니다.
         # 최근 조회 기간 안에 발생한 마지막 신호를 반환합니다.
-        "Weekly 신호": weekly_recent["신호"],
-        "Weekly+Monthly 신호": combined_recent["신호"],
+        "주MO": weekly_recent["신호"],
+        "월MO": combined_recent["신호"],
 
         # 신호 발생일
-        "Weekly 신호일": weekly_recent["발생일"],
-        "Weekly+Monthly 신호일": combined_recent["발생일"],
+        "주MO일": weekly_recent["발생일"],
+        "월MO일": combined_recent["발생일"],
 
         # 조회 기간
         "신호 조회 시작일": signal_start.strftime("%Y-%m-%d"),
@@ -2974,21 +2974,21 @@ def analyze_frame(
         "신호 조회 일수": recent_signal_days,
 
         # 마지막 거래일 하루의 신호도 별도로 보존합니다.
-        "당일 Weekly 신호": classify_signal(
+        "당일 주MO": classify_signal(
             latest_row,
             "Weekly_Buy",
             "Weekly_Sell",
         ),
-        "당일 Weekly+Monthly 신호": classify_signal(
+        "당일 월MO": classify_signal(
             latest_row,
             "Weekly_Monthly_Buy",
             "Weekly_Monthly_Sell",
         ),
 
         # 주간 MACD + MA5 기울기 결합 신호
-        "Weekly+MA5 신호": ma5_recent["신호"],
-        "Weekly+MA5 신호일": ma5_recent["발생일"],
-        "당일 Weekly+MA5 신호": classify_signal(
+        "주MO(+MA5)": ma5_recent["신호"],
+        "주MO(+MA5)일": ma5_recent["발생일"],
+        "당일 주MO(+MA5)": classify_signal(
             latest_row,
             "Weekly_MA5_Buy",
             "Weekly_MA5_Sell",
@@ -3004,22 +3004,22 @@ def analyze_frame(
     # 유목민 매수(거래량 폭등 → 급감 음봉) 판정
     latest_status.update(detect_nomad_buy(df))
 
-    # 최근 7일 이내 유목민 신호 (전체 결과 요약용)
+    # 최근 7일 이내 유목민 (전체 결과 요약용)
     recent_nomad = recent_nomad_signal(df)
 
-    latest_status["유목민 신호"] = recent_nomad["신호"]
-    latest_status["유목민 신호일"] = recent_nomad["발생일"]
-    latest_status["유목민 신호 음봉일수"] = recent_nomad["음봉일수"]
-    latest_status["유목민 신호 경과일"] = recent_nomad["경과일"]
+    latest_status["유목민"] = recent_nomad["신호"]
+    latest_status["유목민일"] = recent_nomad["발생일"]
+    latest_status["유목민 음봉일수"] = recent_nomad["음봉일수"]
+    latest_status["유목민 경과일"] = recent_nomad["경과일"]
 
     # 유목민 매도(대칭 규칙) 판정 + 최근 7일 신호 + 성과
     latest_status.update(detect_nomad_sell(df))
 
     recent_nomad_sell = recent_nomad_signal(df, direction="sell")
 
-    latest_status["유목민 매도 신호"] = recent_nomad_sell["신호"]
-    latest_status["유목민 매도 신호일"] = recent_nomad_sell["발생일"]
-    latest_status["유목민 매도 신호 경과일"] = recent_nomad_sell["경과일"]
+    latest_status["유목민 매도"] = recent_nomad_sell["신호"]
+    latest_status["유목민 매도일"] = recent_nomad_sell["발생일"]
+    latest_status["유목민 매도 경과일"] = recent_nomad_sell["경과일"]
 
     nomad_sell_stats = nomad_signal_stats(
         df,
@@ -3036,9 +3036,9 @@ def analyze_frame(
     # 최근 7일 이내 더블 탑(매도)·더블 바텀(매수) 신호
     recent_double = recent_double_signal(df)
 
-    latest_status["더블 신호"] = recent_double["신호"]
+    latest_status["더블패턴"] = recent_double["신호"]
     latest_status["더블 패턴"] = recent_double["패턴"]
-    latest_status["더블 신호일"] = recent_double["발생일"]
+    latest_status["더블패턴일"] = recent_double["발생일"]
     latest_status["더블 경과일"] = recent_double["경과일"]
     latest_status["더블 넥라인"] = recent_double["넥라인"]
     latest_status["더블 이격(%)"] = recent_double["이격(%)"]
