@@ -13,7 +13,7 @@ from pathlib import Path
 SPEC = {
     "app.py": (3755, ['import streamlit as st', 'with st.sidebar:', 'from data_collector import fetch_data'], []),
     "charts.py": (2329, ['SIGNAL_OPTIONS = (', 'def make_chart_png('], []),
-    "analysis_engine.py": (2909, ['def analyze_frame(', 'identify_weekly_ma5_signals'], ['import streamlit as st']),
+    "analysis_engine.py": (2961, ['def analyze_frame(', 'identify_weekly_ma5_signals'], ['import streamlit as st']),
     "data_collector.py": (774, ['def fetch_data(', 'from pykrx import stock'], ['def analyze_frame(']),
     "notifier.py": (522, ['class TelegramNotifier'], []),
     "result_store.py": (767, ['SNAPSHOT_VERSION'], []),

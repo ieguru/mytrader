@@ -141,6 +141,51 @@ TRADING_COST_RATE = 0.003      # 0.3% (비율)
 TRADING_COST_PCT = 0.30        # 0.3% (퍼센트 포인트)
 
 
+# 시간 단위별 MACD 파라미터 (한 곳에서만 관리)
+MACD_TIMEFRAME_PARAMS = {
+    "daily": {"fast": 12, "slow": 26, "signal": 9},
+    "weekly": {"fast": 5, "slow": 13, "signal": 5},
+    "monthly": {"fast": 3, "slow": 7, "signal": 3},
+}
+
+
+def _macd_step(
+    base_fast,
+    base_slow,
+    base_signal,
+    price,
+    alpha_fast,
+    alpha_slow,
+    alpha_signal,
+):
+    """
+    EMA 세대를 한 단계 진행합니다(adjust=False와 같은 규칙).
+
+    직전 값이 없으면 그 가격에서 시작합니다(pandas ewm과 동일).
+    """
+    value_fast = (
+        price
+        if not np.isfinite(base_fast)
+        else alpha_fast * price + (1.0 - alpha_fast) * base_fast
+    )
+
+    value_slow = (
+        price
+        if not np.isfinite(base_slow)
+        else alpha_slow * price + (1.0 - alpha_slow) * base_slow
+    )
+
+    value_macd = value_fast - value_slow
+
+    value_signal = (
+        value_macd
+        if not np.isfinite(base_signal)
+        else alpha_signal * value_macd + (1.0 - alpha_signal) * base_signal
+    )
+
+    return value_fast, value_slow, value_macd, value_signal
+
+
 class TechnicalIndicator:
     """기술적 지표 계산 클래스"""
 
@@ -164,29 +209,11 @@ class TechnicalIndicator:
         """시간 단위별 MACD를 계산합니다."""
         df = df.copy()
 
-        timeframe_params = {
-            "daily": {
-                "fast": 12,
-                "slow": 26,
-                "signal": 9,
-            },
-            "weekly": {
-                "fast": 5,
-                "slow": 13,
-                "signal": 5,
-            },
-            "monthly": {
-                "fast": 3,
-                "slow": 7,
-                "signal": 3,
-            },
-        }
-
         timeframe_str = str(timeframe).lower()
 
-        defaults = timeframe_params.get(
+        defaults = MACD_TIMEFRAME_PARAMS.get(
             timeframe_str,
-            timeframe_params["daily"],
+            MACD_TIMEFRAME_PARAMS["daily"],
         )
 
         fast = defaults["fast"] if fast is None else fast
@@ -237,104 +264,132 @@ class TechnicalIndicator:
         )
 
     @staticmethod
+    def as_of_macd(df, freq, timeframe, price_col="종가"):
+        """
+        해당일까지의 값만으로 주봉·월봉 MACD를 계산합니다.
+
+        진행 중인 봉은 '그날 종가까지의 미완성 봉'으로 계산하므로
+        값이 매일 갱신되고, 그 주의 금요일 종가·그 달의 월말 종가 같은
+        미래 정보는 쓰지 않습니다.
+
+        계산 방식
+            직전에 확정된 봉까지의 EMA 상태를 이어받아,
+            오늘 종가를 '이번 봉의 잠정 종가'로 한 번만 반영합니다.
+            봉이 끝나면 그 값을 확정 상태로 넘깁니다.
+
+        반환
+            df와 같은 인덱스를 가진 DataFrame(MACD, Signal, Oscillator)
+        """
+        params = MACD_TIMEFRAME_PARAMS[timeframe]
+
+        alpha_fast = 2.0 / (params["fast"] + 1.0)
+        alpha_slow = 2.0 / (params["slow"] + 1.0)
+        alpha_signal = 2.0 / (params["signal"] + 1.0)
+
+        close = pd.to_numeric(df[price_col], errors="coerce").to_numpy(dtype=float)
+        periods = df.index.to_period(freq)
+
+        total = len(df)
+
+        macd_out = np.full(total, np.nan)
+        signal_out = np.full(total, np.nan)
+        oscillator_out = np.full(total, np.nan)
+
+        # 직전 확정 봉까지의 상태
+        base_fast = base_slow = base_signal = np.nan
+
+        previous_period = None
+        last_price = np.nan
+
+        for index in range(total):
+            price = close[index]
+
+            if not np.isfinite(price):
+                continue
+
+            period = periods[index]
+
+            if previous_period is not None and period != previous_period:
+                # 직전 봉이 끝났으므로 그 봉의 마지막 종가로 상태를 확정
+                base_fast, base_slow, _, base_signal = _macd_step(
+                    base_fast,
+                    base_slow,
+                    base_signal,
+                    last_price,
+                    alpha_fast,
+                    alpha_slow,
+                    alpha_signal,
+                )
+
+            # 이번 봉의 잠정 종가(=오늘 종가)를 반영한 값
+            _, _, value_macd, value_signal = _macd_step(
+                base_fast,
+                base_slow,
+                base_signal,
+                price,
+                alpha_fast,
+                alpha_slow,
+                alpha_signal,
+            )
+
+            macd_out[index] = value_macd
+            signal_out[index] = value_signal
+            oscillator_out[index] = value_macd - value_signal
+
+            last_price = price
+            previous_period = period
+
+        return pd.DataFrame(
+            {
+                "MACD": macd_out,
+                "Signal": signal_out,
+                "Oscillator": oscillator_out,
+            },
+            index=df.index,
+        )
+
+    @staticmethod
     def add_weekly_macd(df):
         """
-        주간 MACD를 추가합니다.
+        주간 MACD를 '해당일까지' 기준으로 추가합니다.
 
-        각 주의 날짜에는 '직전에 완료된 주봉'으로 계산한 값을
-        배정합니다. 그 주 자체의 금요일 종가는 쓰지 않으므로
-        주 초반에 미래 정보가 섞이지 않습니다.
-
-        표시값(Weekly_MACD 등)과 신호 판정이 같은 값을 쓰도록
-        여기서 한 칸 밀어(shift) 배정합니다.
+        월요일에는 월요일 종가까지, 금요일에는 그 주 전체로 계산한 값이
+        붙습니다. 그 주 금요일 종가를 미리 쓰지 않으므로 미래 정보가
+        섞이지 않습니다. 표시값과 신호 판정이 같은 값을 씁니다.
         """
-        weekly = (
-            df[["종가"]]
-            .resample("W-FRI")
-            .last()
+        weekly = TechnicalIndicator.as_of_macd(
+            df,
+            "W-FRI",
+            "weekly",
         )
-
-        weekly = TechnicalIndicator.macd(
-            weekly,
-            timeframe="weekly",
-        )
-
-        weekly = weekly.rename(
-            columns={
-                "MACD": "Weekly_MACD",
-                "Signal": "Weekly_Signal",
-                "Oscillator": "Weekly_Oscillator",
-            }
-        )
-
-        columns = [
-            "Weekly_MACD",
-            "Weekly_Signal",
-            "Weekly_Oscillator",
-        ]
-
-        weekly = weekly[columns].copy()
-
-        # 완료된 주봉만 배정합니다. shift(1)을 하지 않으면 그 주 금요일
-        # 종가로 계산한 값이 같은 주 월~목요일에 이미 붙어 미래정보가 됩니다.
-        weekly[columns] = weekly[columns].shift(1)
-        weekly.index = weekly.index.to_period("W-FRI")
 
         result = df.copy()
 
-        # map을 사용해 원래 일봉 인덱스를 유지합니다.
-        periods = result.index.to_period("W-FRI")
-
-        for column in columns:
-            result[column] = periods.map(weekly[column])
+        result["Weekly_MACD"] = weekly["MACD"]
+        result["Weekly_Signal"] = weekly["Signal"]
+        result["Weekly_Oscillator"] = weekly["Oscillator"]
 
         return result
 
     @staticmethod
     def add_monthly_macd(df):
         """
-        월간 MACD를 추가합니다.
+        월간 MACD를 '해당일까지' 기준으로 추가합니다.
 
-        각 월의 날짜에는 '직전에 완료된 월봉'으로 계산한 값을
-        배정합니다. 그 달 자체의 월말 종가는 쓰지 않으므로
-        월 초반에 미래 정보가 섞이지 않습니다.
+        월초에는 그날 종가까지, 월말에는 그 달 전체로 계산한 값이 붙습니다.
+        그 달 월말 종가를 미리 쓰지 않으므로 미래 정보가 섞이지 않습니다.
         """
-        monthly = (
-            df[["종가"]]
-            .resample("ME")
-            .last()
+        monthly = TechnicalIndicator.as_of_macd(
+            df,
+            "M",
+            "monthly",
         )
-
-        monthly = TechnicalIndicator.macd(
-            monthly,
-            timeframe="monthly",
-        )
-
-        monthly = monthly.rename(
-            columns={
-                "MACD": "Monthly_MACD",
-                "Signal": "Monthly_Signal",
-                "Oscillator": "Monthly_Oscillator",
-            }
-        )
-
-        columns = [
-            "Monthly_MACD",
-            "Monthly_Signal",
-            "Monthly_Oscillator",
-        ]
-
-        monthly = monthly[columns].copy()
-
-        # 완료된 월봉만 배정합니다(주간과 같은 이유).
-        monthly[columns] = monthly[columns].shift(1)
-        monthly.index = monthly.index.to_period("M")
 
         result = df.copy()
-        periods = result.index.to_period("M")
 
-        for column in columns:
-            result[column] = periods.map(monthly[column])
+        result["Monthly_MACD"] = monthly["MACD"]
+        result["Monthly_Signal"] = monthly["Signal"]
+        result["Monthly_Oscillator"] = monthly["Oscillator"]
 
         return result
 
@@ -369,54 +424,51 @@ class SignalGenerator:
         return trend
 
     @staticmethod
-    def completed_period_trend(
-        df,
-        oscillator_col,
-        freq,
-        label,
-    ):
+    def as_of_period_trend(df, oscillator_col, freq, label):
         """
-        '직전에 확정된' 주봉·월봉 MACD만 사용해 추세를 배정합니다.
+        진행 중인 봉을 포함한 오실레이터를 '직전 확정 봉' 값과 비교해
+        추세(+1/-1/0)를 매일 계산합니다.
 
-        기존 방식은 해당 주(월)의 마지막 가용 종가로 계산한 오실레이터를
-        그 주(월)의 첫 거래일에 이미 배정했습니다. 그래서 금요일에야
-        확정되는 주봉 값이 월요일에 신호로 찍히는 미래정보(look-ahead)가
-        있었습니다.
+        기준이 되는 '직전 확정 봉' 값은 이미 알려진 값이므로
+        미래 정보를 쓰지 않습니다.
 
-        여기서는 각 주(월)의 확정 오실레이터 변화(+1/-1/0)를 한 칸 뒤로
-        밀어, 다음 주(월) 첫 거래일부터 반영합니다. 신호는 실제로 값을
-        알 수 있는 시점에만 발생합니다.
+        기존 구현은 각 봉의 마지막 값(그 주 금요일 종가로 계산한 값)을
+        그 봉의 첫 거래일에 배정해, 주 초반에 아직 확정되지 않은
+        값을 쓰는 문제가 있었습니다.
         """
         df = df.copy()
 
         periods = df.index.to_period(freq)
 
-        per_period = (
-            df[oscillator_col]
-            .groupby(periods)
-            .last()
+        values = pd.to_numeric(
+            df[oscillator_col],
+            errors="coerce",
         )
 
-        trend = SignalGenerator.calculate_trend(per_period)
+        # 각 봉의 마지막 값 = 그 봉이 확정될 때의 값
+        period_last = values.groupby(periods).last()
 
-        # 오실레이터는 add_weekly_macd/add_monthly_macd에서 이미
-        # '직전 완료 봉' 기준으로 한 칸 밀려 있으므로 여기서 또 밀지
-        # 않습니다(두 번 밀면 신호가 한 주기 늦어집니다).
-        known = trend
+        # 직전 확정 봉 값 (한 칸 뒤로 밀어 이번 봉에서는 쓰지 않음)
+        reference = period_last.shift(1).reindex(periods).to_numpy(dtype=float)
 
-        df[label] = (
-            known.reindex(periods)
-            .fillna(0)
-            .astype(int)
-            .to_numpy()
-        )
+        current = values.to_numpy(dtype=float)
+        change = current - reference
+
+        trend = np.zeros(len(df), dtype=int)
+
+        valid = np.isfinite(change)
+
+        trend[valid & (change > 0)] = 1
+        trend[valid & (change < 0)] = -1
+
+        df[label] = trend
 
         return df
 
     @staticmethod
     def maintain_weekly_trend(df):
-        """주간 추세를 '직전 완료 주봉' 기준으로 해당 주 전체에 배정합니다."""
-        return SignalGenerator.completed_period_trend(
+        """주간 추세를 직전 확정 주봉과 비교해 매일 갱신합니다."""
+        return SignalGenerator.as_of_period_trend(
             df,
             "Weekly_Oscillator",
             "W-FRI",
@@ -425,8 +477,8 @@ class SignalGenerator:
 
     @staticmethod
     def maintain_monthly_trend(df):
-        """월간 추세를 '직전 완료 월봉' 기준으로 해당 월 전체에 배정합니다."""
-        return SignalGenerator.completed_period_trend(
+        """월간 추세를 직전 확정 월봉과 비교해 매일 갱신합니다."""
+        return SignalGenerator.as_of_period_trend(
             df,
             "Monthly_Oscillator",
             "M",
