@@ -1,4 +1,4 @@
-﻿# notifier.py
+# notifier.py
 """
 배치 결과를 텔레그램으로 보냅니다.
 

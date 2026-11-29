@@ -1,4 +1,4 @@
-﻿# stock_groups.py
+# stock_groups.py
 """
 stocks.txt(그룹별 종목 목록)의 읽기·편집을 담당합니다.
 

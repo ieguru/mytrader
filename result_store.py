@@ -1,4 +1,4 @@
-﻿# result_store.py
+# result_store.py
 """
 마지막 분석 결과 스냅샷의 저장·복원을 담당합니다.
 
