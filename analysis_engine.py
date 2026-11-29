@@ -2340,7 +2340,7 @@ def add_moving_average(
     fast=MA_FAST,
     slow=MA_SLOW,
     slope_lookback=MA_SLOPE_LOOKBACK,
-    block_flat_slope=False,
+    block_flat_slope=False,   # 호환용 — 더 이상 신호를 막지 않습니다
     sell_ma=MA_SELL,
 ):
     """
@@ -2354,6 +2354,11 @@ def add_moving_average(
            (매수 → 매도 → 매수 → 매도 순서로만 짝이 만들어집니다)
 
     기울기는 MA5[오늘] - MA5[1일 전] 으로 계산합니다.
+
+    MA20 기울기 조건은 쓰지 않습니다.
+        과거에는 MA20 기울기가 0 이하(또는 음수)인 날의 매수를 걸러냈지만,
+        상승 추세 초입에서도 신호를 놓치는 문제가 있어 조건을 제거했습니다.
+        'MA{slow}기울기' 컬럼은 참고용으로만 남깁니다.
     짝이 만들어지지 않은 원시 신호는 '이동평균매수원시'·'이동평균매도원시'에 남깁니다.
     """
     frame = df.copy()
@@ -2386,7 +2391,7 @@ def add_moving_average(
     slope_fast = fast_col - fast_col.shift(1)
     frame[f"MA{fast}기울기"] = slope_fast
 
-    # MA20 기울기: 0보다 작으면(하락) 매수 금지
+    # MA20 기울기: 참고용 컬럼(매수 차단에는 사용하지 않음)
     slope = slow_col - slow_col.shift(slope_lookback)
     frame[f"MA{slow}기울기"] = slope
 
@@ -2408,14 +2413,8 @@ def add_moving_average(
         & (close <= sell_ma_col)
     ).fillna(False)
 
-    blocked = slope.isna()
-
-    if block_flat_slope:
-        blocked = blocked | (slope <= 0)
-    else:
-        blocked = blocked | (slope < 0)
-
-    buy_signal = (buy_raw & ~blocked).fillna(False)
+    # MA20 기울기로 매수를 막지 않습니다(조건 제거).
+    buy_signal = buy_raw.fillna(False)
 
     # 짝짓기: 보유 중 매수 무시, 미보유 중 매도 무시
     buy_paired = np.zeros(len(frame), dtype=int)
@@ -2437,7 +2436,6 @@ def add_moving_average(
     frame["이동평균매도"] = sell_paired
     frame["이동평균매수원시"] = buy_signal.astype(int)
     frame["이동평균매도원시"] = sell_raw.astype(int)
-    frame["이동평균매수차단"] = (buy_raw & blocked).astype(int)
 
     return frame
 
