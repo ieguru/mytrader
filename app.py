@@ -1803,16 +1803,12 @@ def korean_metrics_table(frame):
         table["전략"] = (
             table["전략"]
             .astype(str)
-            .str.replace(
-                "Weekly+Monthly",
-                "주간·월간",
-                regex=False,
-            )
-            .str.replace(
-                "Weekly",
-                "주간",
-                regex=False,
-            )
+            .str.replace("Weekly+Monthly", "월MO", regex=False)
+            .str.replace("Weekly_MA5", "주MO(+MA5)", regex=False)
+            .str.replace("Weekly", "주MO", regex=False)
+            .str.replace("MA_Cross", "MA5+MA20", regex=False)
+            .str.replace(r"\s*\(Monthly=[^)]*\)", "", regex=True)
+            .str.strip()
         )
 
     return table
@@ -2434,6 +2430,7 @@ def render_stock_result(result, position):
 
     strategy_order = [
         "Weekly",
+        "Weekly_MA5",
         "Weekly+Monthly",
         "MA_Cross",
     ]

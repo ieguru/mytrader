@@ -839,7 +839,7 @@ class Backtester:
 
         유지되는 규칙:
         - 한 번에 한 포지션만 보유
-        - 미청산 포지션은 거래 내역에서 제외
+        - 포지션이 남아 있으면 마지막 종가(현재가)로 평가해 포함
         """
         df = df.copy()
         trades = []
@@ -986,7 +986,97 @@ class Backtester:
 
                 in_position = False
 
+        # 마지막에 매수한 포지션이 남아 있으면 현재가(마지막 종가)로
+        # 평가해 거래 내역과 누적수익률에 포함합니다.
+        if in_position and entry_date is not None:
+            last_date = df.index[-1]
+            last_price = close_price[-1]
+
+            if (
+                np.isfinite(last_price)
+                and last_price > 0
+                and last_date > entry_date
+            ):
+                trades.append(
+                    make_trade(
+                        last_date,
+                        float(last_price),
+                        "보유중(현재가 평가)",
+                    )
+                )
+
         return pd.DataFrame(trades)
+
+    @staticmethod
+    def hold_trade(
+        df,
+        price_col="종가",
+        cost=TRADING_COST_PCT,
+    ):
+        """
+        시작일 매수 후 지금까지 보유했다고 가정한 거래 한 건입니다.
+
+        - 매수: 첫 거래일 시가(없으면 종가)
+        - 평가: 마지막 거래일 종가(현재가)
+        - 비용: 왕복 cost(기본 0.3%p) 차감
+        """
+        columns = [
+            "전략", "매수일", "매수가", "목표가", "매도일", "매도가",
+            "수익률(%)", "수익(원)", "보유기간(일)", "청산사유",
+        ]
+
+        if df is None or df.empty or price_col not in df.columns:
+            return pd.DataFrame(columns=columns)
+
+        close = pd.to_numeric(df[price_col], errors="coerce").to_numpy(dtype=float)
+        open_price = (
+            pd.to_numeric(df["시가"], errors="coerce").to_numpy(dtype=float)
+            if "시가" in df.columns
+            else np.full(len(df), np.nan)
+        )
+
+        entry = open_price[0] if np.isfinite(open_price[0]) else close[0]
+        exit_price = close[-1]
+
+        if not (np.isfinite(entry) and entry > 0):
+            return pd.DataFrame(columns=columns)
+
+        if not (np.isfinite(exit_price) and exit_price > 0):
+            return pd.DataFrame(columns=columns)
+
+        entry_date = df.index[0]
+        exit_date = df.index[-1]
+
+        target_price = None
+
+        if "목표가" in df.columns:
+            candidate = pd.to_numeric(df["목표가"], errors="coerce").dropna()
+
+            if not candidate.empty:
+                target_price = float(candidate.iloc[0])
+
+        gross_rate = (exit_price - entry) / entry * 100
+        profit_rate = gross_rate - cost
+        cost_amount = entry * (cost / 100.0)
+
+        return pd.DataFrame([
+            {
+                "전략": "단순보유",
+                "매수일": entry_date,
+                "매수가": round(float(entry), 0),
+                "목표가": (
+                    round(target_price, 0)
+                    if target_price is not None and np.isfinite(target_price)
+                    else None
+                ),
+                "매도일": exit_date,
+                "매도가": round(float(exit_price), 0),
+                "수익률(%)": round(profit_rate, 2),
+                "수익(원)": round(exit_price - entry - cost_amount, 0),
+                "보유기간(일)": (exit_date - entry_date).days,
+                "청산사유": "보유중(현재가 평가)",
+            }
+        ], columns=columns)
 
     @staticmethod
     def calculate_metrics(trades_df, strategy_name):
@@ -1026,11 +1116,11 @@ class Backtester:
         total_profit = trades_df["수익(원)"].sum()
         total_loss = loss["수익(원)"].sum()
 
-        profit_factor = (
-            abs(total_profit / total_loss)
-            if total_loss != 0
-            else 0
-        )
+        if total_loss != 0 and total_profit > 0:
+            profit_factor = abs(total_profit / total_loss)
+        else:
+            # 이익 또는 손실 한쪽이 없으면 손익비를 만들 수 없습니다(표에서는 '-').
+            profit_factor = None
 
         count = len(trades_df)
 
@@ -1070,7 +1160,11 @@ class Backtester:
                 trades_df["수익률(%)"].min(),
                 1,
             ),
-            "손익비": round(profit_factor, 1),
+            "손익비": (
+                round(profit_factor, 1)
+                if profit_factor is not None
+                else None
+            ),
             "평균보유기간(일)": round(
                 trades_df["보유기간(일)"].mean(),
                 1,
@@ -2965,6 +3059,13 @@ def analyze_frame(
             None,
         ),
         (
+            "Weekly_MA5",
+            "주MO(+MA5)",
+            "Weekly_MA5",
+            None,
+            None,
+        ),
+        (
             "Weekly+Monthly",
             "월MO",
             "Weekly_Monthly",
@@ -2978,17 +3079,18 @@ def analyze_frame(
             "이동평균매수",
             "이동평균매도",
         ),
-        (
-            "Weekly_MA5",
-            "주MO(+MA5)",
-            "Weekly_MA5",
-            None,
-            None,
-        ),
     ]
 
     trades = {}
     metrics = []
+
+    # 맨 윗줄: 시작일 매수 후 현재가로 평가한 단순보유
+    metrics.append(
+        Backtester.calculate_metrics(
+            Backtester.hold_trade(df),
+            "단순보유",
+        )
+    )
 
     for key, label, signal_type, buy_col, sell_col in strategies:
         trade_frame = Backtester.backtest(
