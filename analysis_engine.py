@@ -2624,6 +2624,118 @@ def add_moving_average(
     return frame
 
 
+def column_signal_stats(
+    df,
+    buy_col,
+    sell_col,
+    horizons=NOMAD_FORWARD_DAYS,
+):
+    """
+    임의의 매수·매도 신호 열(주MO·월MO 등)의 5·10·20거래일 성과를 집계합니다.
+
+    - 진입: 신호 다음 거래일 시가
+    - 청산: 신호일 + N거래일 종가
+    - 비용: 왕복 TRADING_COST_PCT(0.3%p) 차감
+    - 매수는 상승, 매도는 하락이 승리이며 기준선도 같은 방향으로 계산
+    """
+    empty_block = {"신호수": 0, "요약": [], "신호목록": [], "방향": None}
+
+    result = {
+        "기간": None,
+        "보유기간": list(horizons),
+        "매수": dict(empty_block),
+        "매도": dict(empty_block),
+    }
+
+    if df is None or df.empty or not {"시가", "종가"}.issubset(df.columns):
+        return result
+
+    if any(col not in df.columns for col in (buy_col, sell_col)):
+        return result
+
+    close = pd.to_numeric(df["종가"], errors="coerce").to_numpy(dtype=float)
+    open_price = pd.to_numeric(df["시가"], errors="coerce").to_numpy(dtype=float)
+    dates = pd.to_datetime(df.index)
+    count = len(df)
+
+    result["기간"] = [
+        dates[0].strftime("%Y-%m-%d"),
+        dates[-1].strftime("%Y-%m-%d"),
+    ]
+
+    base_by_direction = _directional_baseline(open_price, close, horizons)
+    chart_start = dates[-1] - pd.DateOffset(months=NOMAD_CHART_MONTHS)
+
+    for label, column, direction in (
+        ("매수", buy_col, 1),
+        ("매도", sell_col, -1),
+    ):
+        baselines = base_by_direction[direction]
+        records = []
+
+        flags = pd.to_numeric(df[column], errors="coerce").fillna(0).to_numpy(dtype=int)
+
+        for index in np.flatnonzero(flags == 1):
+            entry_index = index + 1
+
+            if entry_index >= count:
+                continue
+
+            entry = open_price[entry_index]
+
+            if not np.isfinite(entry) or entry <= 0:
+                continue
+
+            record = {
+                "신호일": dates[index].strftime("%Y-%m-%d"),
+                "진입일": dates[entry_index].strftime("%Y-%m-%d"),
+                "진입가": round(float(entry), 0),
+                "차트표시": bool(dates[index] >= chart_start),
+            }
+
+            for horizon in horizons:
+                exit_index = index + horizon
+                value = None
+
+                if exit_index < count and np.isfinite(close[exit_index]):
+                    value = round(
+                        (close[exit_index] / entry - 1.0) * 100.0 * direction
+                        - TRADING_COST_PCT,
+                        2,
+                    )
+
+                record[f"수익률{horizon}"] = value
+
+            records.append(record)
+
+        summary = []
+
+        for horizon in horizons:
+            values = [
+                record[f"수익률{horizon}"]
+                for record in records
+                if record[f"수익률{horizon}"] is not None
+            ]
+            wins = sum(1 for value in values if value > 0)
+
+            summary.append({
+                "보유일수": horizon,
+                "신호수": len(values),
+                "승률": round(wins / len(values) * 100.0, 1) if values else None,
+                "평균": round(float(np.mean(values)), 2) if values else None,
+                "기준선": baselines.get(horizon),
+            })
+
+        result[label] = {
+            "신호수": len(records),
+            "요약": summary,
+            "신호목록": records,
+            "방향": direction,
+        }
+
+    return result
+
+
 def ma_signal_stats(
     df,
     horizons=NOMAD_FORWARD_DAYS,
@@ -3033,6 +3145,15 @@ def analyze_frame(
     # 이동평균(MA5/MA20) 교차 신호 5·10·20거래일 성과
     ma_stats = ma_signal_stats(df)
 
+    # 주MO·주MO(+MA5)·월MO 신호 5·10·20거래일 성과
+    weekly_stats = column_signal_stats(df, "Weekly_Buy", "Weekly_Sell")
+    weekly_ma5_stats = column_signal_stats(
+        df, "Weekly_MA5_Buy", "Weekly_MA5_Sell"
+    )
+    monthly_stats = column_signal_stats(
+        df, "Weekly_Monthly_Buy", "Weekly_Monthly_Sell"
+    )
+
     # 최근 7일 이내 더블 탑(매도)·더블 바텀(매수) 신호
     recent_double = recent_double_signal(df)
 
@@ -3055,5 +3176,8 @@ def analyze_frame(
         "nomad_sell_stats": nomad_sell_stats,
         "double_stats": double_stats,
         "ma_stats": ma_stats,
+        "weekly_stats": weekly_stats,
+        "weekly_ma5_stats": weekly_ma5_stats,
+        "monthly_stats": monthly_stats,
         "messages": messages,
     }

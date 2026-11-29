@@ -109,11 +109,27 @@ VOLUME_COLUMNS = {
 # 차트에 표시할 매매 신호 (키, 화면 라벨)
 # =========================================================
 
+# 체크박스는 매수·매도를 한 항목으로 묶습니다(키, 라벨, 묶인 신호 열)
+SIGNAL_GROUPS = (
+    ("주MO", "주MO", ("Weekly_Buy", "Weekly_Sell")),
+    ("월MO", "월MO", ("Weekly_Monthly_Buy", "Weekly_Monthly_Sell")),
+    ("주MO(+MA5)", "주MO(+MA5)", ("Weekly_MA5_Buy", "Weekly_MA5_Sell")),
+    ("유목민", "유목민", ("유목민신호", "유목민매도신호")),
+    ("이동평균", "이동평균", ("이동평균매수", "이동평균매도")),
+    ("쌍바닥·쌍고점", "쌍바닥·쌍고점", ("쌍바닥신호", "쌍고점신호")),
+)
+
+# 그룹 키 -> 실제 신호 열
+SIGNAL_GROUP_COLUMNS = {
+    group: columns for group, _, columns in SIGNAL_GROUPS
+}
+
+# 범례에 쓰는 신호 열 단위 목록(매수/매도 각각)
 SIGNAL_OPTIONS = (
     ("Weekly_Buy", "주MO 매수"),
     ("Weekly_Sell", "주MO 매도"),
-    ("Weekly_Monthly_Buy", "주·월MO 매수"),
-    ("Weekly_Monthly_Sell", "주·월MO 매도"),
+    ("Weekly_Monthly_Buy", "월MO 매수"),
+    ("Weekly_Monthly_Sell", "월MO 매도"),
     ("유목민신호", "유목민 매수"),
     ("유목민매도신호", "유목민 매도"),
     ("이동평균매수", "이동평균 매수"),
@@ -129,7 +145,12 @@ DEFAULT_SIGNALS = tuple(key for key, _ in SIGNAL_OPTIONS)
 
 
 def signal_labels():
-    """(키, 라벨) 목록을 돌려줍니다(화면 체크박스 순서)."""
+    """체크박스 (키, 라벨) 목록 — 매수·매도를 묶은 항목 단위입니다."""
+    return [(key, label) for key, label, _ in SIGNAL_GROUPS]
+
+
+def signal_columns():
+    """범례용 (신호 열, 라벨) 목록(매수/매도 각각)."""
     return list(SIGNAL_OPTIONS)
 
 
@@ -139,6 +160,7 @@ def normalize_signals(signals=None):
 
     None      -> 전체 신호
     빈 목록   -> 아무 신호도 표시하지 않음
+    그룹 키   -> 그룹에 묶인 매수·매도 열 전부
     모르는 키 -> 무시
     """
     if signals is None:
@@ -148,8 +170,17 @@ def normalize_signals(signals=None):
         signals = [signals]
 
     valid = {key for key, _ in SIGNAL_OPTIONS}
+    chosen = set()
 
-    return {str(key) for key in signals} & valid
+    for key in signals:
+        key = str(key)
+
+        if key in SIGNAL_GROUP_COLUMNS:
+            chosen.update(SIGNAL_GROUP_COLUMNS[key])
+        elif key in valid:
+            chosen.add(key)
+
+    return chosen
 
 
 def to_numeric(series):
@@ -583,18 +614,18 @@ class ChartPlotter:
             (
                 "Weekly_Monthly_Buy",
                 "D",
-                "#16a34a",
+                "#f97316",
                 100,
-                "주·월MO 매수",
+                "월MO 매수",
                 "저가",
                 0.94,
             ),
             (
                 "Weekly_Monthly_Sell",
-                "X",
-                "#9740e8",
+                "D",
+                "#38bdf8",
                 100,
-                "주·월MO 매도",
+                "월MO 매도",
                 "고가",
                 1.06,
             ),
@@ -636,8 +667,8 @@ class ChartPlotter:
             ),
             (
                 "Weekly_MA5_Buy",
-                "P",
-                "#7c3aed",
+                "X",
+                "#dc2626",
                 95,
                 "주MO(+MA5) 매수",
                 "저가",
@@ -695,15 +726,15 @@ class ChartPlotter:
         for column, color, label, price_column, factor in (
             (
                 "쌍바닥신호",
-                "#84cc16",
-                "쌍바닥 매수 (double bottom)",
+                "#dc2626",
+                "쌍바닥 매수",
                 "저가",
                 0.90,
             ),
             (
                 "쌍고점신호",
-                "#38bdf8",
-                "쌍고점 매도 (double top)",
+                "#2563eb",
+                "쌍고점 매도",
                 "고가",
                 1.10,
             ),

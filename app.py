@@ -1151,180 +1151,6 @@ def trend_lights_cell(latest):
     return '<span class="ov-trends">' + "".join(parts) + "</span>"
 
 
-def render_nomad_buy_table(results):
-    """
-    '유목민 매수/매도 종목' 표를 그립니다.
-
-    매수: 거래량 2배↑·상승 -> 1~2일 음봉 + 거래량 30%↓
-    매도: 거래량 2배↑·하락 -> 1~2일 양봉 + 거래량 52%↓ (매도 전용 완화)
-    조건 충족 종목이 없으면 아무것도 그리지 않습니다.
-    """
-    plans = (
-        (
-            "매수",
-            "유목민 매수",
-            "유목민 폭등일",
-            "유목민 음봉일",
-            "유목민 음봉일수",
-            "유목민 급감비율",
-            "유목민 음봉등락률",
-            "is-buy",
-            "★",
-        ),
-        (
-            "매도",
-            "유목민 매도",
-            "유목민 매도 폭등일",
-            "유목민 매도 양봉일",
-            "유목민 매도 양봉일수",
-            "유목민 매도 급감비율",
-            "유목민 매도 양봉등락률",
-            "is-sell",
-            "★",
-        ),
-    )
-
-    rows = []
-    counts = {"매수": 0, "매도": 0}
-
-    for position, result in enumerate(results, start=1):
-        latest = result.get("latest") or {}
-
-        for (
-            kind,
-            flag_key,
-            spike_key,
-            confirm_key,
-            confirm_days_key,
-            dry_key,
-            change_key,
-            css,
-            star,
-        ) in plans:
-            if not latest.get(flag_key):
-                continue
-
-            counts[kind] += 1
-
-            name = escape(str(result["stock_name"]))
-            ticker = escape(str(result["ticker"]))
-            anchor = f"stock-detail-{position}"
-
-            multiple = to_finite_number(latest.get(spike_key and "유목민 거래량배수"))
-            multiple = to_finite_number(
-                latest.get(
-                    "유목민 거래량배수"
-                    if kind == "매수"
-                    else "유목민 매도 거래량배수"
-                )
-            )
-            confirm_days = to_finite_number(latest.get(confirm_days_key))
-            dry = to_finite_number(latest.get(dry_key))
-            change = to_finite_number(latest.get(change_key))
-            close_price = to_finite_number(latest.get("종가"))
-            per_value = to_finite_number(latest.get("PER"))
-
-            state = price_delta_state(change)
-            arrow = "▲" if state == "up" else ("▼" if state == "down" else "")
-            change_text = "-" if change is None else f"{arrow} {abs(change):.2f}%"
-
-            def fmt_cell(value, spec, suffix=""):
-                return f"{value:{spec}}{suffix}" if value is not None else "-"
-
-            rows.append(
-                "<tr>"
-                f'<td><a href="#{anchor}" target="_self" '
-                'style="font-weight:700;color:inherit;text-decoration:none;">'
-                f"{name} "
-                '<span style="color:#808080;font-size:12px;font-weight:400;">'
-                f"({ticker})</span></a></td>"
-                f'<td><span class="nomad-kind {css}">{star} {kind}</span></td>'
-                f"<td>{escape(str(latest.get(spike_key) or '-'))}</td>"
-                f'<td class="num">{fmt_cell(multiple, ",.2f", "배")}</td>'
-                f"<td>{escape(str(latest.get(confirm_key) or '-'))}</td>"
-                f'<td class="num">{fmt_cell(confirm_days, ",.0f", "일")}</td>'
-                f'<td class="num">{fmt_cell(dry, ",.1f", "%")}</td>'
-                f'<td class="num price-delta {state}">{change_text}</td>'
-                f'<td class="num">{fmt_cell(close_price, ",.0f", "원")}</td>'
-                f'<td class="num">{fmt_cell(per_value, ",.1f")}</td>'
-                "</tr>"
-            )
-
-    if not rows:
-        return
-
-    css = (
-        ".nomad-wrap { margin:4px 0 2px; }"
-        ".nomad-head { display:flex; align-items:center; gap:10px; margin-bottom:6px; }"
-        ".nomad-head .nomad-title { font-weight:800; font-size:1.05rem;"
-        " color:#0f172a; letter-spacing:-.018em; }"
-        ".nomad-head .nomad-count { font-size:.78rem; font-weight:800;"
-        " color:#92400e; background:#fef3c7; border:1px solid #fde68a;"
-        " border-radius:999px; padding:3px 10px; }"
-        ".nomad-head .nomad-count.is-sell { color:#1e40af; background:#dbeafe;"
-        " border-color:#bfdbfe; }"
-        ".nomad-rule { font-size:.8rem; color:#64748b; margin:0 0 10px 2px; }"
-        ".nomad-table { width:100%; border-collapse:separate; border-spacing:0;"
-        " font-size:14px; background:#fff; border:1px solid #fde68a;"
-        " border-radius:14px; overflow:hidden;"
-        " box-shadow:0 2px 10px rgba(180,83,9,.10); }"
-        ".nomad-table th { padding:11px 16px; text-align:left; white-space:nowrap;"
-        " font-weight:700; color:#92400e; font-size:12px; letter-spacing:.03em;"
-        " background:#fffbeb; border-bottom:1px solid #fde68a; }"
-        ".nomad-table td { padding:11px 16px; border-bottom:1px solid #fffbeb;"
-        " vertical-align:middle; }"
-        ".nomad-table tbody tr:last-child td { border-bottom:none; }"
-        ".nomad-table tbody tr:hover { background:#fffdf5; }"
-        ".nomad-table .num { text-align:right; font-variant-numeric:tabular-nums; }"
-        ".nomad-table th.num { text-align:right; }"
-        ".nomad-table .price-delta { font-weight:800; }"
-        ".nomad-table .price-delta.up { color:#dc2626; }"
-        ".nomad-table .price-delta.down { color:#2563eb; }"
-        ".nomad-table .price-delta.flat { color:#475569; }"
-        ".nomad-table .nomad-kind { display:inline-block; padding:2px 9px;"
-        " border-radius:999px; font-size:11.5px; font-weight:800; white-space:nowrap; }"
-        ".nomad-table .nomad-kind.is-buy { color:#92400e; background:#fef3c7;"
-        " border:1px solid #fde68a; }"
-        ".nomad-table .nomad-kind.is-sell { color:#1e40af; background:#dbeafe;"
-        " border:1px solid #bfdbfe; }"
-    )
-
-    count_html = "".join(
-        f'<span class="nomad-count {css_name}">{kind} {counts[kind]}종목</span>'
-        for kind, css_name in (("매수", ""), ("매도", "is-sell"))
-        if counts[kind]
-    )
-
-    head = (
-        '<div class="nomad-wrap">'
-        '<div class="nomad-head">'
-        '<span class="nomad-title">🐪 유목민 종목</span>'
-        f"{count_html}"
-        "</div>"
-        '<div class="nomad-rule">'
-        "매수 = 거래량 2배↑·상승 &rarr; 1~2일 연속 음봉 + 거래량 30%↓ &nbsp;|&nbsp; "
-        "매도 = 거래량 2배↑·하락 &rarr; 1~2일 연속 양봉 + 거래량 52%↓ (매도 전용 완화 기준)"
-        "</div>"
-        '<div style="overflow-x:auto;">'
-        '<table class="nomad-table"><thead><tr>'
-        "<th>종목</th><th>구분</th><th>폭등일</th>"
-        '<th class="num">거래량 배수</th>'
-        "<th>확인일</th>"
-        '<th class="num">확인일수</th>'
-        '<th class="num">급감 비율</th>'
-        '<th class="num">확인 등락률</th>'
-        '<th class="num">종가</th>'
-        '<th class="num">PER</th>'
-        "</tr></thead><tbody>"
-    )
-
-    st.markdown(
-        "<style>" + css + "</style>" + head + "".join(rows)
-        + "</tbody></table></div></div>",
-        unsafe_allow_html=True,
-    )
-
-
 def collect_strategy_stats(result):
     """한 종목의 유목민·쌍바닥·쌍고점 성과를 같은 형태로 꺼냅니다."""
     nomad = result.get("nomad_stats") or {}
@@ -1334,12 +1160,29 @@ def collect_strategy_stats(result):
 
     nomad_sell = result.get("nomad_sell_stats") or {}
     ma = result.get("ma_stats") or {}
+    weekly = result.get("weekly_stats") or {}
+    weekly_ma5 = result.get("weekly_ma5_stats") or {}
+    monthly = result.get("monthly_stats") or {}
 
     entries = [
         ("유목민 매수", nomad, "신호 다음날 시가 진입"),
         ("유목민 매도", nomad_sell, "신호 다음날 시가 진입(하락이 +)"),
         ("MA5+MA20 매수", ma.get("매수"), "MA5가 MA20을 상향 돌파 — 다음날 시가 진입, 상승이 +"),
         ("MA5+MA20 매도", ma.get("매도"), "음봉 + 종가≤MA5 — 다음날 시가 청산, 하락이 +"),
+        ("주MO 매수", weekly.get("매수"), "주MO 매수 — 다음날 시가 진입, 상승이 +"),
+        ("주MO 매도", weekly.get("매도"), "주MO 매도 — 다음날 시가 진입, 하락이 +"),
+        (
+            "주MO(+MA5) 매수",
+            weekly_ma5.get("매수"),
+            "주MO에 MA5 기울기 조건을 더한 매수 — 다음날 시가 진입, 상승이 +",
+        ),
+        (
+            "주MO(+MA5) 매도",
+            weekly_ma5.get("매도"),
+            "주MO에 MA5 기울기 조건을 더한 매도 — 다음날 시가 진입, 하락이 +",
+        ),
+        ("월MO 매수", monthly.get("매수"), "월MO 매수 — 다음날 시가 진입, 상승이 +"),
+        ("월MO 매도", monthly.get("매도"), "월MO 매도 — 다음날 시가 진입, 하락이 +"),
         ("쌍바닥 매수", bottom, "넥라인 돌파 다음날 시가 진입"),
         ("쌍고점 매도", top, "넥라인 이탈 다음날 시가 진입(하락이 +)"),
     ]
@@ -1406,8 +1249,8 @@ def render_nomad_stats(results):
     st.caption(
         "진입은 신호 다음 거래일 시가, 청산은 보유일수 뒤 종가 기준이며 "
         "왕복 비용 0.3%를 뺀 값입니다. "
-        "**매수 신호(유목민 매수·이동평균 매수·쌍바닥)는 상승이, "
-        "매도 신호(유목민 매도·이동평균 매도·쌍고점)는 하락이 승리**입니다. "
+        "**매수 신호(유목민 매수·주MO·월MO·이동평균 매수·쌍바닥)는 상승이, "
+        "매도 신호(유목민 매도·주MO·월MO·이동평균 매도·쌍고점)는 하락이 승리**입니다. "
         "기준선도 같은 방향으로 계산합니다(매수=무작위 진입 시 상승 비율, 매도=하락 비율). "
         "승률과 평균은 모두 매수 관점 손익(매도는 하락을 +)으로 표시했습니다."
         + (f" · 기준선: {baseline_text}" if baseline_text else "")
@@ -1720,7 +1563,6 @@ def render_results_overview(results):
     )
 
     # 요약표 바로 아래에 유목민 매수 종목을 붙입니다.
-    render_nomad_buy_table(results)
 
     render_nomad_stats(results)
 
@@ -2214,7 +2056,9 @@ def render_chart_signal_selector():
 
     st.markdown("#### 차트 신호 표시")
 
-    st.caption("체크한 신호만 차트에 표시합니다(전체 차트 공통).")
+    st.caption(
+        "항목별로 매수·매도를 함께 표시합니다(전체 차트 공통)."
+    )
 
     top_left, top_right = st.columns(2)
 
