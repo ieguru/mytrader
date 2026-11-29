@@ -142,11 +142,6 @@ TRADING_COST_PCT = 0.30        # 0.3% (퍼센트 포인트)
 
 
 # 시간 단위별 MACD 파라미터 (한 곳에서만 관리)
-# 주간·월간 봉을 '거래일 수'로 정의합니다.
-#   주간 = 직전 5거래일, 월간 = 직전 20거래일
-WEEK_BARS = 5
-MONTH_BARS = 20
-
 MACD_TIMEFRAME_PARAMS = {
     "daily": {"fast": 12, "slow": 26, "signal": 9},
     "weekly": {"fast": 5, "slow": 13, "signal": 5},
@@ -269,15 +264,13 @@ class TechnicalIndicator:
         )
 
     @staticmethod
-    def as_of_macd(df, block_size, timeframe, price_col="종가"):
+    def as_of_macd(df, freq, timeframe, price_col="종가"):
         """
         해당일까지의 값만으로 주봉·월봉 MACD를 계산합니다.
 
-        봉은 달력(주/월)이 아니라 거래일 수로 묶습니다.
-        한 봉 = block_size 거래일(주간 5일, 월간 20일)입니다.
-
         진행 중인 봉은 '그날 종가까지의 미완성 봉'으로 계산하므로
-        값이 매일 갱신되고, 아직 오지 않은 날의 종가는 쓰지 않습니다.
+        값이 매일 갱신되고, 그 주의 금요일 종가·그 달의 월말 종가 같은
+        미래 정보는 쓰지 않습니다.
 
         계산 방식
             직전에 확정된 봉까지의 EMA 상태를 이어받아,
@@ -294,9 +287,7 @@ class TechnicalIndicator:
         alpha_signal = 2.0 / (params["signal"] + 1.0)
 
         close = pd.to_numeric(df[price_col], errors="coerce").to_numpy(dtype=float)
-
-        # 거래일 위치를 block_size 단위로 묶어 봉 번호를 만듭니다.
-        blocks = np.arange(len(df)) // int(block_size)
+        periods = df.index.to_period(freq)
 
         total = len(df)
 
@@ -307,7 +298,7 @@ class TechnicalIndicator:
         # 직전 확정 봉까지의 상태
         base_fast = base_slow = base_signal = np.nan
 
-        previous_block = None
+        previous_period = None
         last_price = np.nan
 
         for index in range(total):
@@ -316,9 +307,9 @@ class TechnicalIndicator:
             if not np.isfinite(price):
                 continue
 
-            block = blocks[index]
+            period = periods[index]
 
-            if previous_block is not None and block != previous_block:
+            if previous_period is not None and period != previous_period:
                 # 직전 봉이 끝났으므로 그 봉의 마지막 종가로 상태를 확정
                 base_fast, base_slow, _, base_signal = _macd_step(
                     base_fast,
@@ -346,7 +337,7 @@ class TechnicalIndicator:
             oscillator_out[index] = value_macd - value_signal
 
             last_price = price
-            previous_block = block
+            previous_period = period
 
         return pd.DataFrame(
             {
@@ -360,15 +351,15 @@ class TechnicalIndicator:
     @staticmethod
     def add_weekly_macd(df):
         """
-        주간 MACD를 '직전 5거래일' 기준으로 추가합니다.
+        주간 MACD를 '해당일까지' 기준으로 추가합니다.
 
-        봉 하나가 5거래일이므로 6일째에 새 봉이 시작되고, 봉이 진행되는
-        동안에는 그날 종가까지 반영한 잠정값이 붙습니다.
-        표시값과 신호 판정이 같은 값을 씁니다.
+        월요일에는 월요일 종가까지, 금요일에는 그 주 전체로 계산한 값이
+        붙습니다. 그 주 금요일 종가를 미리 쓰지 않으므로 미래 정보가
+        섞이지 않습니다. 표시값과 신호 판정이 같은 값을 씁니다.
         """
         weekly = TechnicalIndicator.as_of_macd(
             df,
-            WEEK_BARS,
+            "W-FRI",
             "weekly",
         )
 
@@ -383,14 +374,14 @@ class TechnicalIndicator:
     @staticmethod
     def add_monthly_macd(df):
         """
-        월간 MACD를 '직전 20거래일' 기준으로 추가합니다.
+        월간 MACD를 '해당일까지' 기준으로 추가합니다.
 
-        봉 하나가 20거래일이므로 21일째에 새 봉이 시작되고, 봉이 진행되는
-        동안에는 그날 종가까지 반영한 잠정값이 붙습니다.
+        월초에는 그날 종가까지, 월말에는 그 달 전체로 계산한 값이 붙습니다.
+        그 달 월말 종가를 미리 쓰지 않으므로 미래 정보가 섞이지 않습니다.
         """
         monthly = TechnicalIndicator.as_of_macd(
             df,
-            MONTH_BARS,
+            "M",
             "monthly",
         )
 
@@ -433,7 +424,7 @@ class SignalGenerator:
         return trend
 
     @staticmethod
-    def as_of_period_trend(df, oscillator_col, block_size, label):
+    def as_of_period_trend(df, oscillator_col, freq, label):
         """
         진행 중인 봉을 포함한 오실레이터를 '직전 확정 봉' 값과 비교해
         추세(+1/-1/0)를 매일 계산합니다.
@@ -447,18 +438,18 @@ class SignalGenerator:
         """
         df = df.copy()
 
+        periods = df.index.to_period(freq)
+
         values = pd.to_numeric(
             df[oscillator_col],
             errors="coerce",
         )
 
-        # 각 봉(block_size 거래일)의 마지막 값 = 그 봉이 확정될 때의 값
-        blocks = np.arange(len(df)) // int(block_size)
-
-        period_last = values.groupby(blocks).last()
+        # 각 봉의 마지막 값 = 그 봉이 확정될 때의 값
+        period_last = values.groupby(periods).last()
 
         # 직전 확정 봉 값 (한 칸 뒤로 밀어 이번 봉에서는 쓰지 않음)
-        reference = period_last.shift(1).reindex(blocks).to_numpy(dtype=float)
+        reference = period_last.shift(1).reindex(periods).to_numpy(dtype=float)
 
         current = values.to_numpy(dtype=float)
         change = current - reference
@@ -480,7 +471,7 @@ class SignalGenerator:
         return SignalGenerator.as_of_period_trend(
             df,
             "Weekly_Oscillator",
-            WEEK_BARS,
+            "W-FRI",
             "Weekly_Trend",
         )
 
@@ -490,7 +481,7 @@ class SignalGenerator:
         return SignalGenerator.as_of_period_trend(
             df,
             "Monthly_Oscillator",
-            MONTH_BARS,
+            "M",
             "Monthly_Trend",
         )
 
