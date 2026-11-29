@@ -2348,17 +2348,13 @@ def add_moving_average(
 
     규칙 (짝을 이룬 거래만 신호로 남깁니다)
         ① 매수: MA5가 MA20을 상향 돌파
-        ② 매수: MA5 > MA20 이면서 MA5 기울기가 음수에서 양수로 전환
-        ③ 매도: MA5 기울기 < 0 이고 음봉(종가 < 시가)이며 종가 <= MA5
-        ④ 보유 중에는 매수 신호를 무시하고, 미보유 상태에서는 매도 신호를 무시합니다.
+        ② 매도: 음봉(종가 < 시가)이고 종가 <= MA5
+        ③ 보유 중에는 매수 신호를 무시하고, 미보유 상태에서는 매도 신호를 무시합니다.
            (매수 → 매도 → 매수 → 매도 순서로만 짝이 만들어집니다)
 
-    기울기는 MA5[오늘] - MA5[1일 전] 으로 계산합니다.
-
-    MA20 기울기 조건은 쓰지 않습니다.
-        과거에는 MA20 기울기가 0 이하(또는 음수)인 날의 매수를 걸러냈지만,
-        상승 추세 초입에서도 신호를 놓치는 문제가 있어 조건을 제거했습니다.
-        'MA{slow}기울기' 컬럼은 참고용으로만 남깁니다.
+    기울기 조건은 쓰지 않습니다.
+        MA20 기울기(추세)와 MA5 기울기 모두 신호를 막지 않습니다.
+        기울기 컬럼('MA5기울기', 'MA20기울기')은 참고용으로만 남깁니다.
     짝이 만들어지지 않은 원시 신호는 '이동평균매수원시'·'이동평균매도원시'에 남깁니다.
     """
     frame = df.copy()
@@ -2401,15 +2397,15 @@ def add_moving_average(
         open_price = close
 
     cross_up = (previous == 0) & (above == 1)
-    slope_turn_up = (slope_fast > 0) & (slope_fast.shift(1) <= 0)
-    rising_above = (above == 1) & slope_turn_up
 
-    buy_raw = (cross_up | rising_above).fillna(False)
+    # MA5 기울기 조건(음→양 전환)은 쓰지 않습니다.
+    # 기울기 컬럼은 참고용으로만 남깁니다.
+    buy_raw = cross_up.fillna(False)
 
     bearish = close < open_price
+    # 매도도 MA5 기울기 조건을 쓰지 않습니다(음봉 + MA5 이탈만).
     sell_raw = (
-        (slope_fast < 0)
-        & bearish
+        bearish
         & (close <= sell_ma_col)
     ).fillna(False)
 
