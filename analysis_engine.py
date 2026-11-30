@@ -139,6 +139,7 @@ class FinancialDataManager:
 # 매매 비용 (왕복): 수수료 + 거래세 + 슬리피지 가정
 TRADING_COST_RATE = 0.003      # 0.3% (비율)
 TRADING_COST_PCT = 0.30        # 0.3% (퍼센트 포인트)
+STOP_LOSS_PCT = 5.0            # 매수 후 5% 하락 시 손절
 
 
 # 시간 단위별 MACD 파라미터 (한 곳에서만 관리)
@@ -823,6 +824,7 @@ class Backtester:
         cost=TRADING_COST_PCT,
         buy_col=None,
         sell_col=None,
+        stop_loss_pct=STOP_LOSS_PCT,
     ):
         """
         신호 다음 거래일 시가로 매수·매도합니다.
@@ -836,6 +838,12 @@ class Backtester:
         비용:
         - 수익률에서 왕복 비용(cost, 기본 0.3%p)을 차감합니다.
         - cost=0 으로 두면 비용 없는 옛 계산과 같습니다.
+
+        손절:
+        - 매수 후 종가가 아니라 '저가'가 매수가 대비 stop_loss_pct(기본 5%)만큼
+          빠지면 그날 손절합니다.
+        - 갭 하락으로 시가가 이미 손절가 아래면 시가에 체결합니다.
+        - stop_loss_pct=None 으로 두면 손절하지 않습니다.
 
         유지되는 규칙:
         - 한 번에 한 포지션만 보유
@@ -855,6 +863,11 @@ class Backtester:
         close_price = pd.to_numeric(
             df[price_col], errors="coerce"
         ).to_numpy(dtype=float)
+        low_price = (
+            pd.to_numeric(df["저가"], errors="coerce").to_numpy(dtype=float)
+            if "저가" in df.columns
+            else close_price
+        )
 
         for index in range(len(df)):
             if execution == "next_open":
@@ -880,6 +893,7 @@ class Backtester:
         in_position = False
         entry_date = None
         entry_price = None
+        entry_bar = None
 
         def make_trade(
             exit_date,
@@ -935,6 +949,38 @@ class Backtester:
         for index in range(len(df)):
             exec_date, exec_price = bars[index]
 
+            # 보유 중 저가가 손절선을 건드리면 그날 청산합니다.
+            if (
+                in_position
+                and stop_loss_pct is not None
+                and entry_bar is not None
+                and index >= entry_bar
+            ):
+                stop_price = entry_price * (1.0 - stop_loss_pct / 100.0)
+                bar_low = low_price[index]
+
+                if np.isfinite(bar_low) and bar_low <= stop_price:
+                    # 시가가 이미 손절가 아래(갭 하락)면 시가에 체결
+                    gap_open = open_price[index]
+                    exit_price = (
+                        float(gap_open)
+                        if np.isfinite(gap_open) and gap_open < stop_price
+                        else float(stop_price)
+                    )
+
+                    if df.index[index] > entry_date:
+                        trades.append(
+                            make_trade(
+                                df.index[index],
+                                exit_price,
+                                f"손절(-{stop_loss_pct:g}%)",
+                            )
+                        )
+
+                    in_position = False
+                    entry_bar = None
+                    continue
+
             if monthly_filter is not None:
                 current_monthly = (
                     df["Monthly_Trend"].iloc[index]
@@ -955,6 +1001,7 @@ class Backtester:
                         )
 
                         in_position = False
+                        entry_bar = None
 
                     continue
 
@@ -967,6 +1014,9 @@ class Backtester:
 
                 entry_date = exec_date
                 entry_price = exec_price
+                entry_bar = (
+                    index + 1 if execution == "next_open" else index
+                )
                 in_position = True
 
             elif (
@@ -985,6 +1035,7 @@ class Backtester:
                 )
 
                 in_position = False
+                entry_bar = None
 
         # 마지막에 매수한 포지션이 남아 있으면 현재가(마지막 종가)로
         # 평가해 거래 내역과 누적수익률에 포함합니다.

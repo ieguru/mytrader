@@ -1,8 +1,8 @@
-"""저장소의 8개 핵심 파일이 제대로 들어갔는지 한 번에 검사합니다.
+"""??μ냼??8媛??듭떖 ?뚯씪???쒕?濡??ㅼ뼱媛붾뒗吏 ??踰덉뿉 寃?ы빀?덈떎.
 
     python check_files.py
 
-파일이 뒤바뀌거나(다른 파일 내용이 들어감) 줄이 잘리면 잡아냅니다.
+?뚯씪???ㅻ컮?뚭굅???ㅻⅨ ?뚯씪 ?댁슜???ㅼ뼱媛? 以꾩씠 ?섎━硫??≪븘?낅땲??
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def main():
         path = Path(name)
 
         if not path.is_file():
-            print(f"[없음] {name}")
+            print(f"[?놁쓬] {name}")
             failures += 1
             continue
 
@@ -39,30 +39,30 @@ def main():
         problems = []
 
         if raw[:3] == b"\xef\xbb\xbf":
-            problems.append("1행 BOM → UTF-8(BOM 없음)으로 저장")
+            problems.append("1??BOM ??UTF-8(BOM ?놁쓬)?쇰줈 ???)
         if lines_count != expected:
-            problems.append(f"줄 수 {lines_count} (정상 {expected})")
+            problems.append(f"以???{lines_count} (?뺤긽 {expected})")
         for needle in must:
             if needle not in text:
-                problems.append(f"필수 코드 없음: {needle!r}")
+                problems.append(f"?꾩닔 肄붾뱶 ?놁쓬: {needle!r}")
         for needle in must_not:
             if needle in text:
-                problems.append(f"있으면 안 되는 코드: {needle!r}")
+                problems.append(f"?덉쑝硫????섎뒗 肄붾뱶: {needle!r}")
 
         if problems:
             failures += 1
-            print(f"[문제] {name} — {lines_count}줄")
+            print(f"[臾몄젣] {name} ??{lines_count}以?)
             for item in problems:
-                print(f"   · {item}")
+                print(f"   쨌 {item}")
         else:
-            print(f"[정상] {name} — {lines_count}줄")
+            print(f"[?뺤긽] {name} ??{lines_count}以?)
 
     print()
     if failures:
-        print(f"→ 문제 {failures}건. 해당 파일을 Ctrl+A → Delete 후 다시 넣으세요.")
+        print(f"??臾몄젣 {failures}嫄? ?대떦 ?뚯씪??Ctrl+A ??Delete ???ㅼ떆 ?ｌ쑝?몄슂.")
         return 1
 
-    print("→ 모두 정상입니다. 오류가 계속되면 Manage app → Reboot 하세요.")
+    print("??紐⑤몢 ?뺤긽?낅땲?? ?ㅻ쪟媛 怨꾩냽?섎㈃ Manage app ??Reboot ?섏꽭??")
     return 0
 
 
