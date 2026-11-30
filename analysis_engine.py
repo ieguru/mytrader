@@ -139,10 +139,6 @@ class FinancialDataManager:
 # 매매 비용 (왕복): 수수료 + 거래세 + 슬리피지 가정
 TRADING_COST_RATE = 0.003      # 0.3% (비율)
 TRADING_COST_PCT = 0.30        # 0.3% (퍼센트 포인트)
-<<<<<<< HEAD
-=======
-STOP_LOSS_PCT = 5.0            # 매수 후 5% 하락 시 손절
->>>>>>> parent of 4980cd7 (손절)
 
 
 # 시간 단위별 MACD 파라미터 (한 곳에서만 관리)
@@ -827,10 +823,6 @@ class Backtester:
         cost=TRADING_COST_PCT,
         buy_col=None,
         sell_col=None,
-<<<<<<< HEAD
-=======
-        stop_loss_pct=STOP_LOSS_PCT,
->>>>>>> parent of 4980cd7 (손절)
     ):
         """
         신호 다음 거래일 시가로 매수·매도합니다.
@@ -845,15 +837,6 @@ class Backtester:
         - 수익률에서 왕복 비용(cost, 기본 0.3%p)을 차감합니다.
         - cost=0 으로 두면 비용 없는 옛 계산과 같습니다.
 
-<<<<<<< HEAD
-=======
-        손절:
-        - 매수 후 종가가 아니라 '저가'가 매수가 대비 stop_loss_pct(기본 5%)만큼
-          빠지면 그날 손절합니다.
-        - 갭 하락으로 시가가 이미 손절가 아래면 시가에 체결합니다.
-        - stop_loss_pct=None 으로 두면 손절하지 않습니다.
-
->>>>>>> parent of 4980cd7 (손절)
         유지되는 규칙:
         - 한 번에 한 포지션만 보유
         - 포지션이 남아 있으면 마지막 종가(현재가)로 평가해 포함
@@ -872,14 +855,6 @@ class Backtester:
         close_price = pd.to_numeric(
             df[price_col], errors="coerce"
         ).to_numpy(dtype=float)
-<<<<<<< HEAD
-=======
-        low_price = (
-            pd.to_numeric(df["저가"], errors="coerce").to_numpy(dtype=float)
-            if "저가" in df.columns
-            else close_price
-        )
->>>>>>> parent of 4980cd7 (손절)
 
         for index in range(len(df)):
             if execution == "next_open":
@@ -905,10 +880,6 @@ class Backtester:
         in_position = False
         entry_date = None
         entry_price = None
-<<<<<<< HEAD
-=======
-        entry_bar = None
->>>>>>> parent of 4980cd7 (손절)
 
         def make_trade(
             exit_date,
@@ -924,7 +895,6 @@ class Backtester:
                     target_price = float(candidate)
                 except (KeyError, TypeError, ValueError):
                     target_price = None
-<<<<<<< HEAD
 
             gross_rate = (
                 (exit_price - entry_price)
@@ -1035,155 +1005,6 @@ class Backtester:
                     )
                 )
 
-=======
-
-            gross_rate = (
-                (exit_price - entry_price)
-                / entry_price
-                * 100
-            )
-
-            # 왕복 비용(수수료·세금·슬리피지)을 차감합니다.
-            profit_rate = gross_rate - cost
-            cost_amount = entry_price * (cost / 100.0)
-
-            return {
-                "전략": (
-                    f"{signal_type} "
-                    f"(Monthly={monthly_filter})"
-                ),
-                "매수일": entry_date,
-                "매수가": round(entry_price, 0),
-                "목표가": (
-                    round(float(target_price), 0)
-                    if target_price is not None
-                    and np.isfinite(target_price)
-                    else None
-                ),
-                "매도일": exit_date,
-                "매도가": round(exit_price, 0),
-                "수익률(%)": round(profit_rate, 2),
-                "수익(원)": round(
-                    exit_price - entry_price - cost_amount,
-                    0,
-                ),
-                "보유기간(일)": (
-                    exit_date - entry_date
-                ).days,
-                "청산사유": reason,
-            }
-
-        for index in range(len(df)):
-            exec_date, exec_price = bars[index]
-
-            # 보유 중 저가가 손절선을 건드리면 그날 청산합니다.
-            if (
-                in_position
-                and stop_loss_pct is not None
-                and entry_bar is not None
-                and index >= entry_bar
-            ):
-                stop_price = entry_price * (1.0 - stop_loss_pct / 100.0)
-                bar_low = low_price[index]
-
-                if np.isfinite(bar_low) and bar_low <= stop_price:
-                    # 시가가 이미 손절가 아래(갭 하락)면 시가에 체결
-                    gap_open = open_price[index]
-                    exit_price = (
-                        float(gap_open)
-                        if np.isfinite(gap_open) and gap_open < stop_price
-                        else float(stop_price)
-                    )
-
-                    if df.index[index] > entry_date:
-                        trades.append(
-                            make_trade(
-                                df.index[index],
-                                exit_price,
-                                f"손절(-{stop_loss_pct:g}%)",
-                            )
-                        )
-
-                    in_position = False
-                    entry_bar = None
-                    continue
-
-            if monthly_filter is not None:
-                current_monthly = (
-                    df["Monthly_Trend"].iloc[index]
-                )
-
-                if current_monthly != monthly_filter:
-                    if (
-                        in_position
-                        and exec_date is not None
-                        and exec_date > entry_date
-                    ):
-                        trades.append(
-                            make_trade(
-                                exec_date,
-                                exec_price,
-                                "Monthly_Trend 변화",
-                            )
-                        )
-
-                        in_position = False
-                        entry_bar = None
-
-                    continue
-
-            if (
-                df[buy_col].iloc[index] == 1
-                and not in_position
-            ):
-                if exec_date is None:
-                    continue
-
-                entry_date = exec_date
-                entry_price = exec_price
-                entry_bar = (
-                    index + 1 if execution == "next_open" else index
-                )
-                in_position = True
-
-            elif (
-                df[sell_col].iloc[index] == 1
-                and in_position
-            ):
-                if exec_date is None or exec_date <= entry_date:
-                    continue
-
-                trades.append(
-                    make_trade(
-                        exec_date,
-                        exec_price,
-                        "신호",
-                    )
-                )
-
-                in_position = False
-                entry_bar = None
-
-        # 마지막에 매수한 포지션이 남아 있으면 현재가(마지막 종가)로
-        # 평가해 거래 내역과 누적수익률에 포함합니다.
-        if in_position and entry_date is not None:
-            last_date = df.index[-1]
-            last_price = close_price[-1]
-
-            if (
-                np.isfinite(last_price)
-                and last_price > 0
-                and last_date > entry_date
-            ):
-                trades.append(
-                    make_trade(
-                        last_date,
-                        float(last_price),
-                        "보유중(현재가 평가)",
-                    )
-                )
-
->>>>>>> parent of 4980cd7 (손절)
         return pd.DataFrame(trades)
 
     @staticmethod
@@ -1378,10 +1199,6 @@ RECENT_MIXED_KINDS = (
     ("유목민", "유목민신호", "유목민매도신호"),
     ("쌍바닥·쌍고점", "쌍바닥신호", "쌍고점신호"),
     ("이동평균", "이동평균매수", "이동평균매도"),
-<<<<<<< HEAD
-=======
-    ("손절", None, "손절신호"),
->>>>>>> parent of 4980cd7 (손절)
 )
 
 
@@ -1389,11 +1206,7 @@ def recent_all_signals(df, limit=5, kinds=None):
     """
     전략 구분 없이 최근에 발생한 신호를 날짜 역순으로 모읍니다.
 
-<<<<<<< HEAD
     주MO·월MO·주MO(+MA5)·유목민·쌍바닥/쌍고점·이동평균을 한 줄씩
-=======
-    주MO·월MO·주MO(+MA5)·유목민·쌍바닥/쌍고점·이동평균·손절을 한 줄씩
->>>>>>> parent of 4980cd7 (손절)
     섞어서 '가장 최근 신호'부터 limit개를 돌려줍니다.
     """
     columns = [
@@ -3489,57 +3302,6 @@ def analyze_frame(
     latest_status["유목민 음봉일수"] = recent_nomad["음봉일수"]
     latest_status["유목민 경과일"] = recent_nomad["경과일"]
 
-<<<<<<< HEAD
-=======
-    # -----------------------------------------------------
-    # 손절 발생 지점 (차트에 매도 신호로 표시)
-    # -----------------------------------------------------
-
-    df["손절신호"] = 0
-    df["손절매수일"] = pd.NaT
-    df["손절매수가"] = np.nan
-
-    stop_loss_points = {}
-
-    for key, trade_frame in trades.items():
-        if trade_frame is None or trade_frame.empty:
-            continue
-
-        reasons = trade_frame["청산사유"].astype(str)
-        hits = trade_frame.loc[reasons.str.startswith("손절")]
-
-        if hits.empty:
-            continue
-
-        points = []
-
-        for _, row in hits.iterrows():
-            exit_date = row["매도일"]
-
-            if exit_date not in df.index:
-                continue
-
-            df.at[exit_date, "손절신호"] = 1
-
-            # 같은 날 여러 전략이 손절하면 먼저 기록된 매수 건을 씁니다.
-            if pd.isna(df.at[exit_date, "손절매수일"]):
-                df.at[exit_date, "손절매수일"] = row["매수일"]
-                df.at[exit_date, "손절매수가"] = row["매수가"]
-
-            points.append(
-                {
-                    "매수일": row["매수일"],
-                    "매수가": row["매수가"],
-                    "매도일": exit_date,
-                    "매도가": row["매도가"],
-                    "수익률(%)": row["수익률(%)"],
-                }
-            )
-
-        if points:
-            stop_loss_points[key] = points
-
->>>>>>> parent of 4980cd7 (손절)
     # 유목민 매도(대칭 규칙) 판정 + 최근 7일 신호 + 성과
     latest_status.update(detect_nomad_sell(df))
 
@@ -3595,9 +3357,5 @@ def analyze_frame(
         "weekly_stats": weekly_stats,
         "weekly_ma5_stats": weekly_ma5_stats,
         "monthly_stats": monthly_stats,
-<<<<<<< HEAD
-=======
-        "stop_loss": stop_loss_points,
->>>>>>> parent of 4980cd7 (손절)
         "messages": messages,
     }
