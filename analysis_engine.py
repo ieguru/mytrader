@@ -1242,6 +1242,83 @@ def classify_signal(
     return "신호 없음"
 
 
+# 최근 매매 신호 표에 함께 모을 전략 (구분, 매수 열, 매도 열)
+RECENT_MIXED_KINDS = (
+    ("주MO", "Weekly_Buy", "Weekly_Sell"),
+    ("월MO", "Weekly_Monthly_Buy", "Weekly_Monthly_Sell"),
+    ("주MO(+MA5)", "Weekly_MA5_Buy", "Weekly_MA5_Sell"),
+    ("유목민", "유목민신호", "유목민매도신호"),
+    ("쌍바닥·쌍고점", "쌍바닥신호", "쌍고점신호"),
+    ("이동평균", "이동평균매수", "이동평균매도"),
+    ("손절", None, "손절신호"),
+)
+
+
+def recent_all_signals(df, limit=5, kinds=None):
+    """
+    전략 구분 없이 최근에 발생한 신호를 날짜 역순으로 모읍니다.
+
+    주MO·월MO·주MO(+MA5)·유목민·쌍바닥/쌍고점·이동평균·손절을 한 줄씩
+    섞어서 '가장 최근 신호'부터 limit개를 돌려줍니다.
+    """
+    columns = [
+        "날짜",
+        "구분",
+        "신호",
+        "종가",
+        "목표가",
+        "괴리율(%)",
+        "Daily_Trend",
+        "Weekly_Trend",
+        "Monthly_Trend",
+    ]
+
+    if df is None or df.empty or limit < 1:
+        return pd.DataFrame(columns=columns)
+
+    found = []
+
+    for label, buy_col, sell_col in (kinds or RECENT_MIXED_KINDS):
+        for column, direction in ((buy_col, "매수"), (sell_col, "매도")):
+            if not column or column not in df.columns:
+                continue
+
+            flags = pd.to_numeric(df[column], errors="coerce").fillna(0)
+
+            for position, date in enumerate(flags.index[flags.to_numpy() == 1]):
+                found.append((date, position, label, direction))
+
+    if not found:
+        return pd.DataFrame(columns=columns)
+
+    # 날짜 내림차순. 같은 날은 뒤에 수집된(=매도) 신호가 먼저 오도록 정렬합니다.
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+    rows = []
+
+    for date, _, label, direction in found[:limit]:
+        row = {
+            "날짜": pd.Timestamp(date).strftime("%Y-%m-%d"),
+            "구분": label,
+            "신호": direction,
+        }
+
+        for column in (
+            "종가",
+            "목표가",
+            "괴리율(%)",
+            "Daily_Trend",
+            "Weekly_Trend",
+            "Monthly_Trend",
+        ):
+            if column in df.columns:
+                row[column] = df.at[date, column]
+
+        rows.append(row)
+
+    return pd.DataFrame(rows, columns=columns)
+
+
 def get_recent_signal(
     df,
     buy_col="Weekly_Buy",

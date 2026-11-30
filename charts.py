@@ -687,12 +687,12 @@ class ChartPlotter:
             ),
             (
                 "손절신호",
-                "X",
-                "#7f1d1d",
-                115,
+                "v",
+                "#2563eb",
+                150,
                 "손절 매도(-5%)",
                 "고가",
-                1.03,
+                1.10,
             ),
         ]
 
@@ -752,8 +752,8 @@ class ChartPlotter:
 
                 ax.plot(
                     [buy_date, exit_date],
-                    [float(buy_price), float(exit_price) * 1.03],
-                    color="#7f1d1d",
+                    [float(buy_price), float(exit_price) * 1.10],
+                    color="#2563eb",
                     linestyle=(0, (3, 2)),
                     linewidth=0.9,
                     alpha=0.45,

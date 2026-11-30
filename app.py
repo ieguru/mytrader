@@ -48,7 +48,11 @@ del credential_key
 del credential_value
 
 
-from analysis_engine import analyze_frame, recent_signals
+from analysis_engine import (
+    analyze_frame,
+    recent_all_signals,
+    recent_signals,
+)
 from charts import make_chart_png, signal_labels
 from data_collector import fetch_data
 
@@ -1638,6 +1642,38 @@ def apply_style_map(
     )
 
 
+def build_recent_mixed(result, limit=RECENT_SIGNAL_LIMIT):
+    """최근 매매 신호 표(전략 구분 없이 최신 limit개)를 만듭니다."""
+    stored = result.get("recent_signals")
+
+    if isinstance(stored, pd.DataFrame) and not stored.empty:
+        return stored
+
+    frame = result.get("chart_data")
+
+    if isinstance(frame, pd.DataFrame) and not frame.empty:
+        return recent_all_signals(frame, limit=limit)
+
+    # 저장된 스냅샷처럼 원본 프레임이 없으면 남아 있는 신호 표를 합칩니다.
+    pieces = []
+
+    for key, label in (("weekly_signals", "주MO"), ("combined_signals", "월MO")):
+        table = result.get(key)
+
+        if isinstance(table, pd.DataFrame) and not table.empty:
+            part = table.copy()
+            part["구분"] = label
+            pieces.append(part)
+
+    if not pieces:
+        return pd.DataFrame()
+
+    merged = pd.concat(pieces, ignore_index=True)
+    merged = merged.sort_values("날짜", ascending=False)
+
+    return merged.head(limit).reset_index(drop=True)
+
+
 def korean_signal_table(frame):
     table = frame.copy()
 
@@ -1680,6 +1716,7 @@ def korean_signal_table(frame):
             "신호 없음": "×",
             "↑ 매수": "↑",
             "↓ 매도": "↓",
+            "매도(손절)": "↓손절",
         })
 
     for column in (
@@ -2297,40 +2334,20 @@ def render_stock_result(result, position):
 
     st.markdown("### 최근 매매 신호")
 
-    st.markdown("**주MO**")
-
-    weekly_signals = result["weekly_signals"].head(
-        RECENT_SIGNAL_LIMIT
+    st.caption(
+        f"주MO·월MO 등 구분 없이 최근 발생한 신호 {RECENT_SIGNAL_LIMIT}개입니다."
     )
 
-    if weekly_signals.empty:
+    mixed_signals = build_recent_mixed(result)
+
+    if mixed_signals.empty:
         st.info(
-            "해당 기간에 발생한 "
-            "주MO 매매 신호가 없습니다."
+            "해당 기간에 발생한 매매 신호가 없습니다."
         )
 
     else:
         st.dataframe(
-            korean_signal_table(weekly_signals),
-            hide_index=True,
-            use_container_width=True,
-        )
-
-    st.markdown("**월MO**")
-
-    combined_signals = result["combined_signals"].head(
-        RECENT_SIGNAL_LIMIT
-    )
-
-    if combined_signals.empty:
-        st.info(
-            "해당 기간에 발생한 "
-            "월MO 신호가 없습니다."
-        )
-
-    else:
-        st.dataframe(
-            korean_signal_table(combined_signals),
+            korean_signal_table(mixed_signals),
             hide_index=True,
             use_container_width=True,
         )
@@ -2778,6 +2795,10 @@ def run_batch(
                 "trades": analysis["trades"],
                 "weekly_signals": weekly_signals,
                 "combined_signals": combined_signals,
+                "recent_signals": recent_all_signals(
+                    analysis["data"],
+                    limit=RECENT_SIGNAL_LIMIT,
+                ),
                 "messages": (
                     list(fetch_messages or [])
                     + list(
@@ -3295,6 +3316,7 @@ with st.sidebar:
                         "png_bytes": None,
                         "weekly_signals": pd.DataFrame(),
                         "combined_signals": pd.DataFrame(),
+                        "recent_signals": pd.DataFrame(),
                         "metrics": pd.DataFrame(),
                         "trades": {},
                     }],
