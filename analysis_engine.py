@@ -3277,6 +3277,54 @@ def analyze_frame(
     latest_status["유목민 음봉일수"] = recent_nomad["음봉일수"]
     latest_status["유목민 경과일"] = recent_nomad["경과일"]
 
+    # -----------------------------------------------------
+    # 손절 발생 지점 (차트에 매도 신호로 표시)
+    # -----------------------------------------------------
+
+    df["손절신호"] = 0
+    df["손절매수일"] = pd.NaT
+    df["손절매수가"] = np.nan
+
+    stop_loss_points = {}
+
+    for key, trade_frame in trades.items():
+        if trade_frame is None or trade_frame.empty:
+            continue
+
+        reasons = trade_frame["청산사유"].astype(str)
+        hits = trade_frame.loc[reasons.str.startswith("손절")]
+
+        if hits.empty:
+            continue
+
+        points = []
+
+        for _, row in hits.iterrows():
+            exit_date = row["매도일"]
+
+            if exit_date not in df.index:
+                continue
+
+            df.at[exit_date, "손절신호"] = 1
+
+            # 같은 날 여러 전략이 손절하면 먼저 기록된 매수 건을 씁니다.
+            if pd.isna(df.at[exit_date, "손절매수일"]):
+                df.at[exit_date, "손절매수일"] = row["매수일"]
+                df.at[exit_date, "손절매수가"] = row["매수가"]
+
+            points.append(
+                {
+                    "매수일": row["매수일"],
+                    "매수가": row["매수가"],
+                    "매도일": exit_date,
+                    "매도가": row["매도가"],
+                    "수익률(%)": row["수익률(%)"],
+                }
+            )
+
+        if points:
+            stop_loss_points[key] = points
+
     # 유목민 매도(대칭 규칙) 판정 + 최근 7일 신호 + 성과
     latest_status.update(detect_nomad_sell(df))
 
@@ -3332,5 +3380,6 @@ def analyze_frame(
         "weekly_stats": weekly_stats,
         "weekly_ma5_stats": weekly_ma5_stats,
         "monthly_stats": monthly_stats,
+        "stop_loss": stop_loss_points,
         "messages": messages,
     }

@@ -117,6 +117,7 @@ SIGNAL_GROUPS = (
     ("유목민", "유목민", ("유목민신호", "유목민매도신호")),
     ("이동평균", "이동평균", ("이동평균매수", "이동평균매도")),
     ("쌍바닥·쌍고점", "쌍바닥·쌍고점", ("쌍바닥신호", "쌍고점신호")),
+    ("손절", "손절", ("손절신호",)),
 )
 
 # 그룹 키 -> 실제 신호 열
@@ -138,6 +139,7 @@ SIGNAL_OPTIONS = (
     ("쌍고점신호", "쌍고점 매도"),
     ("Weekly_MA5_Buy", "주MO(+MA5) 매수"),
     ("Weekly_MA5_Sell", "주MO(+MA5) 매도"),
+    ("손절신호", "손절 매도(-5%)"),
 )
 
 # 기본값: 전체 표시
@@ -683,6 +685,15 @@ class ChartPlotter:
                 "고가",
                 1.07,
             ),
+            (
+                "손절신호",
+                "X",
+                "#7f1d1d",
+                115,
+                "손절 매도(-5%)",
+                "고가",
+                1.03,
+            ),
         ]
 
         for (
@@ -721,6 +732,33 @@ class ChartPlotter:
                 label=label,
                 zorder=6,
             )
+
+        # 손절은 '앞선 매수 → 손절 매도'를 점선으로 이어 대응 관계를 보여 줍니다.
+        if (
+            "손절신호" in selected
+            and {"손절신호", "손절매수일", "손절매수가"}.issubset(df.columns)
+        ):
+            hits = df.loc[
+                pd.to_numeric(df["손절신호"], errors="coerce").eq(1)
+            ]
+
+            for exit_date, row in hits.iterrows():
+                buy_date = row.get("손절매수일")
+                buy_price = row.get("손절매수가")
+                exit_price = row.get("고가")
+
+                if pd.isna(buy_date) or pd.isna(buy_price) or pd.isna(exit_price):
+                    continue
+
+                ax.plot(
+                    [buy_date, exit_date],
+                    [float(buy_price), float(exit_price) * 1.03],
+                    color="#7f1d1d",
+                    linestyle=(0, (3, 2)),
+                    linewidth=0.9,
+                    alpha=0.45,
+                    zorder=5,
+                )
 
         # 더블 패턴은 원(circle)으로 표시합니다.
         for column, color, label, price_column, factor in (
