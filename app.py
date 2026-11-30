@@ -1716,7 +1716,6 @@ def korean_signal_table(frame):
             "신호 없음": "×",
             "↑ 매수": "↑",
             "↓ 매도": "↓",
-            "매도(손절)": "↓손절",
         })
 
     for column in (
@@ -2412,11 +2411,6 @@ def render_stock_result(result, position):
     # -----------------------------------------------------
 
     st.markdown("### 전략별 성과")
-
-    st.caption(
-        "매수 후 저가가 매수가 대비 5% 이상 빠지면 그날 손절합니다"
-        "(갭 하락은 시가 체결). 단순보유는 비교 기준이라 손절하지 않습니다."
-    )
 
     metrics = result["metrics"]
 
