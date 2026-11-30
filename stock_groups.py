@@ -1,16 +1,16 @@
 # stock_groups.py
 """
-stocks.txt(그룹별 종목 목록)의 읽기·편집을 담당합니다.
+stocks.txt(洹몃９蹂?醫낅ぉ 紐⑸줉)???쎄린쨌?몄쭛???대떦?⑸땲??
 
-파일 형식
-    # 주석
-    [그룹명]
-    종목명,종목코드
+?뚯씪 ?뺤떇
+    # 二쇱꽍
+    [洹몃９紐?
+    醫낅ぉ紐?醫낅ぉ肄붾뱶
 
-원칙
-- 그룹 하나를 저장할 때 그 [섹션]만 교체하고 나머지 그룹·주석은 그대로 둡니다.
-- 그룹 블록 순서 변경은 그룹 집합이 그대로일 때만 수행합니다.
-- 쓸 때는 임시 파일에 기록 후 교체하여, 중간 실패에도 원본이 남습니다.
+?먯튃
+- 洹몃９ ?섎굹瑜???ν븷 ??洹?[?뱀뀡]留?援먯껜?섍퀬 ?섎㉧吏 洹몃９쨌二쇱꽍? 洹몃?濡??〓땲??
+- 洹몃９ 釉붾줉 ?쒖꽌 蹂寃쎌? 洹몃９ 吏묓빀??洹몃?濡쒖씪 ?뚮쭔 ?섑뻾?⑸땲??
+- ???뚮뒗 ?꾩떆 ?뚯씪??湲곕줉 ??援먯껜?섏뿬, 以묎컙 ?ㅽ뙣?먮룄 ?먮낯???⑥뒿?덈떎.
 """
 
 from __future__ import annotations
@@ -28,18 +28,18 @@ import streamlit as st
 
 def load_stock_groups(path):
     """
-    stocks.txt 형식:
+    stocks.txt ?뺤떇:
 
-    [반도체]
-    삼성전자,005930
-    SK하이닉스,000660
+    [諛섎룄泥?
+    ?쇱꽦?꾩옄,005930
+    SK?섏씠?됱뒪,000660
 
-    [자동차]
-    현대차,005380
+    [?먮룞李?
+    ?꾨?李?005380
     """
     if not path.is_file():
         raise FileNotFoundError(
-            f"등록 종목 파일을 찾을 수 없습니다: {path.name}"
+            f"?깅줉 醫낅ぉ ?뚯씪??李얠쓣 ???놁뒿?덈떎: {path.name}"
         )
 
     groups = {}
@@ -62,8 +62,8 @@ def load_stock_groups(path):
 
             if not current_group:
                 raise ValueError(
-                    f"stocks.txt {line_number}행: "
-                    "그룹명이 비어 있습니다."
+                    f"stocks.txt {line_number}?? "
+                    "洹몃９紐낆씠 鍮꾩뼱 ?덉뒿?덈떎."
                 )
 
             groups.setdefault(current_group, [])
@@ -71,8 +71,8 @@ def load_stock_groups(path):
 
         if current_group is None:
             raise ValueError(
-                f"stocks.txt {line_number}행: "
-                "종목 위에 [그룹명]을 먼저 작성하세요."
+                f"stocks.txt {line_number}?? "
+                "醫낅ぉ ?꾩뿉 [洹몃９紐???癒쇱? ?묒꽦?섏꽭??"
             )
 
         fields = [
@@ -82,8 +82,8 @@ def load_stock_groups(path):
 
         if len(fields) != 2:
             raise ValueError(
-                f"stocks.txt {line_number}행: "
-                "'종목명,종목코드' 형식이어야 합니다."
+                f"stocks.txt {line_number}?? "
+                "'醫낅ぉ紐?醫낅ぉ肄붾뱶' ?뺤떇?댁뼱???⑸땲??"
             )
 
         stock_name, ticker = fields
@@ -103,8 +103,8 @@ def load_stock_groups(path):
             or stock_name.endswith((".", " "))
         ):
             raise ValueError(
-                f"stocks.txt {line_number}행: "
-                "파일명으로 사용할 수 없는 종목명입니다."
+                f"stocks.txt {line_number}?? "
+                "?뚯씪紐낆쑝濡??ъ슜?????녿뒗 醫낅ぉ紐낆엯?덈떎."
             )
 
         if not (
@@ -113,8 +113,8 @@ def load_stock_groups(path):
             and len(ticker) == 6
         ):
             raise ValueError(
-                f"stocks.txt {line_number}행: "
-                "종목코드는 숫자 6자리여야 합니다."
+                f"stocks.txt {line_number}?? "
+                "醫낅ぉ肄붾뱶???レ옄 6?먮━?ъ빞 ?⑸땲??"
             )
 
         previous_code = registered_codes.get(stock_name)
@@ -124,9 +124,9 @@ def load_stock_groups(path):
             and previous_code != ticker
         ):
             raise ValueError(
-                f"stocks.txt {line_number}행: "
-                f"'{stock_name}'에 서로 다른 "
-                "종목코드가 등록되었습니다."
+                f"stocks.txt {line_number}?? "
+                f"'{stock_name}'???쒕줈 ?ㅻⅨ "
+                "醫낅ぉ肄붾뱶媛 ?깅줉?섏뿀?듬땲??"
             )
 
         registered_codes[stock_name] = ticker
@@ -143,7 +143,7 @@ def load_stock_groups(path):
 
     if not groups:
         raise ValueError(
-            "stocks.txt에 등록된 종목이 없습니다."
+            "stocks.txt???깅줉??醫낅ぉ???놁뒿?덈떎."
         )
 
     return groups
@@ -151,10 +151,10 @@ def load_stock_groups(path):
 
 def save_group_section(path, group_name, items):
     """
-    stocks.txt의 [그룹명] 섹션만 교체하고
-    나머지 그룹과 주석은 그대로 유지합니다.
+    stocks.txt??[洹몃９紐? ?뱀뀡留?援먯껜?섍퀬
+    ?섎㉧吏 洹몃９怨?二쇱꽍? 洹몃?濡??좎??⑸땲??
 
-    항목 형식: (종목명, 종목코드) 튜플 목록
+    ??ぉ ?뺤떇: (醫낅ぉ紐? 醫낅ぉ肄붾뱶) ?쒗뵆 紐⑸줉
     """
     lines = path.read_text(
         encoding="utf-8-sig"
@@ -202,24 +202,24 @@ def save_group_section(path, group_name, items):
 
 
 def save_watch_group(path, watch_stocks):
-    """[관심] 섹션 교체 — save_group_section의 래퍼입니다."""
+    """[愿?? ?뱀뀡 援먯껜 ??save_group_section???섑띁?낅땲??"""
     save_group_section(
         path,
-        "관심",
+        "愿??,
         watch_stocks,
     )
 
 
 def render_group_reorder(group_name, items, key_prefix="", stocks_file=None):
     """
-    그룹 종목의 순서를 ↑ / ↓ 버튼으로 바꾸고
-    즉시 stocks.txt에 저장합니다.
+    洹몃９ 醫낅ぉ???쒖꽌瑜???/ ??踰꾪듉?쇰줈 諛붽씀怨?
+    利됱떆 stocks.txt????ν빀?덈떎.
 
-    key_prefix: 같은 그룹을 화면에 여러 번 그릴 때
-    위젯 키가 겹치지 않도록 호출 위치별로 다르게 지정합니다.
+    key_prefix: 媛숈? 洹몃９???붾㈃???щ윭 踰?洹몃┫ ??
+    ?꾩젽 ?ㅺ? 寃뱀튂吏 ?딅룄濡??몄텧 ?꾩튂蹂꾨줈 ?ㅻⅤ寃?吏?뺥빀?덈떎.
     """
     if not items:
-        st.info(f"[{group_name}] 그룹이 비어 있습니다.")
+        st.info(f"[{group_name}] 洹몃９??鍮꾩뼱 ?덉뒿?덈떎.")
         return
 
     path = Path(stocks_file) if stocks_file else DEFAULT_STOCKS_FILE
@@ -252,7 +252,7 @@ def render_group_reorder(group_name, items, key_prefix="", stocks_file=None):
 
         with middle:
             if st.button(
-                "위",
+                "??,
                 key=f"{key_prefix}reorder_{safe_group}_up_{order_index}",
                 disabled=(order_index == 0),
                 use_container_width=True,
@@ -273,7 +273,7 @@ def render_group_reorder(group_name, items, key_prefix="", stocks_file=None):
 
         with right:
             if st.button(
-                "아래",
+                "?꾨옒",
                 key=f"{key_prefix}reorder_{safe_group}_down_{order_index}",
                 disabled=(order_index == len(items) - 1),
                 use_container_width=True,
@@ -293,11 +293,11 @@ def render_group_reorder(group_name, items, key_prefix="", stocks_file=None):
                 st.rerun()
 
 # =========================================================
-# 그룹 블록 순서 변경
+# 洹몃９ 釉붾줉 ?쒖꽌 蹂寃?
 # =========================================================
 
 def split_blocks(path):
-    """stocks.txt를 (머리말, 그룹 블록 목록)으로 나눕니다."""
+    """stocks.txt瑜?(癒몃━留? 洹몃９ 釉붾줉 紐⑸줉)?쇰줈 ?섎닏?덈떎."""
     lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
 
     preamble, blocks, current = [], [], None
@@ -319,7 +319,7 @@ def split_blocks(path):
 
 
 def save_group_order(path, ordered_names):
-    """그룹 블록의 순서만 바꿉니다(집합이 같을 때만)."""
+    """洹몃９ 釉붾줉???쒖꽌留?諛붽퓠?덈떎(吏묓빀??媛숈쓣 ?뚮쭔)."""
     path = Path(path)
     preamble, blocks = split_blocks(path)
 
@@ -328,7 +328,7 @@ def save_group_order(path, ordered_names):
 
     if sorted(current) != sorted(wanted):
         raise ValueError(
-            "그룹 목록이 파일과 다릅니다. 새로고침 후 다시 시도하세요."
+            "洹몃９ 紐⑸줉???뚯씪怨??ㅻ쫭?덈떎. ?덈줈怨좎묠 ???ㅼ떆 ?쒕룄?섏꽭??"
         )
 
     by_name = {block["name"]: block for block in blocks}
@@ -350,21 +350,21 @@ def save_group_order(path, ordered_names):
 
 
 def render_group_order(path, key_prefix="group_order"):
-    """그룹 블록 자체의 순서를 ↑/↓ 로 바꿉니다."""
+    """洹몃９ 釉붾줉 ?먯껜???쒖꽌瑜?????濡?諛붽퓠?덈떎."""
     try:
         _, blocks = split_blocks(path)
 
     except OSError as error:
-        st.error(f"stocks.txt를 읽지 못했습니다: {error}")
+        st.error(f"stocks.txt瑜??쎌? 紐삵뻽?듬땲?? {error}")
         return
 
     names = [block["name"] for block in blocks]
 
     if len(names) < 2:
-        st.info("순서를 바꿀 그룹이 2개 이상 필요합니다.")
+        st.info("?쒖꽌瑜?諛붽? 洹몃９??2媛??댁긽 ?꾩슂?⑸땲??")
         return
 
-    st.caption("  →  ".join(names))
+    st.caption("  ?? ".join(names))
 
     for index, name in enumerate(names):
         row = st.columns([5, 1, 1])
@@ -372,10 +372,10 @@ def render_group_order(path, key_prefix="group_order"):
             1 for line in blocks[index]["lines"][1:]
             if line.strip() and not line.strip().startswith("#")
         )
-        row[0].markdown(f"**{name}** · {count}종목")
+        row[0].markdown(f"**{name}** 쨌 {count}醫낅ぉ")
 
         if index > 0 and row[1].button(
-            "↑", key=f"{key_prefix}_up_{index}", help="위로"
+            "??, key=f"{key_prefix}_up_{index}", help="?꾨줈"
         ):
             order = names[:]
             order[index - 1], order[index] = order[index], order[index - 1]
@@ -383,7 +383,7 @@ def render_group_order(path, key_prefix="group_order"):
             st.rerun()
 
         if index < len(names) - 1 and row[2].button(
-            "↓", key=f"{key_prefix}_down_{index}", help="아래로"
+            "??, key=f"{key_prefix}_down_{index}", help="?꾨옒濡?
         ):
             order = names[:]
             order[index + 1], order[index] = order[index], order[index + 1]
