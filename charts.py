@@ -106,6 +106,47 @@ VOLUME_COLUMNS = {
 # =========================================================
 
 # =========================================================
+# 커스텀 마커: 하트 (손절 표시용)
+# =========================================================
+
+MARKERS = {"heart": "$\u2665$"}
+
+
+def spread_points(index, values, gap=0.012):
+    """
+    같은 x(날짜)에 여러 마커가 찍혀도 겹치지 않도록 세로로 어긋나게 배치합니다.
+
+    첫 점은 제자리, 다음 점부터 위·아래로 번갈아 밀어 줍니다.
+    gap은 y축 범위 대비 비율이라 가격대와 무관하게 일정한 간격이 됩니다.
+    """
+    values = np.asarray(values, dtype=float)
+    seen = {}
+    offsets = np.zeros(len(values), dtype=float)
+
+    for position, key in enumerate(index):
+        count = seen.get(key, 0)
+        seen[key] = count + 1
+
+        if count:
+            step = (count + 1) // 2
+            offsets[position] = (gap * step) * (1 if count % 2 else -1)
+
+    if not np.any(offsets):
+        return index, values
+
+    finite = values[np.isfinite(values)]
+    span = (finite.max() - finite.min()) if finite.size else 0.0
+    base = span if span > 0 else (np.abs(finite).max() if finite.size else 1.0)
+
+    return index, values + offsets * (base if base else 1.0)
+
+
+def marker_shape(name):
+    """커스텀 마커 이름이면 Path를, 아니면 문자열 마커를 돌려줍니다."""
+    return MARKERS.get(name, name)
+
+
+# =========================================================
 # 차트에 표시할 매매 신호 (키, 화면 라벨)
 # =========================================================
 
@@ -687,7 +728,7 @@ class ChartPlotter:
             ),
             (
                 "손절신호",
-                "v",
+                "heart",
                 "#2563eb",
                 150,
                 "손절 매도(-5%)",
@@ -721,10 +762,16 @@ class ChartPlotter:
             if subset.empty:
                 continue
 
-            ax.scatter(
+            # 마커끼리 겹치지 않도록 날짜별로 위아래를 번갈아 밀어 줍니다.
+            positions, values = spread_points(
                 subset.index,
-                subset[price_column] * factor,
-                marker=marker,
+                subset[price_column].to_numpy(dtype=float) * factor,
+            )
+
+            ax.scatter(
+                positions,
+                values,
+                marker=marker_shape(marker),
                 color=color,
                 s=size,
                 edgecolors="black",
