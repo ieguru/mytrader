@@ -2057,21 +2057,49 @@ def signal_state_key(key):
     return f"chart_signal_{key}"
 
 
+APPLIED_SIGNALS_KEY = "chart_signals_applied"
+
+
 def init_chart_signals():
-    """체크 상태를 세션에 만들고 기본값(전체 선택)을 넣습니다."""
+    """체크 상태와 '적용된 선택'을 세션에 준비합니다(기본: 전체)."""
     for key, _ in signal_labels():
         st.session_state.setdefault(signal_state_key(key), True)
 
+    if APPLIED_SIGNALS_KEY not in st.session_state:
+        st.session_state[APPLIED_SIGNALS_KEY] = tuple(
+            pending_chart_signals()
+        )
 
-def selected_chart_signals():
-    """체크된 신호 키 목록(화면 표시 순서)."""
-    init_chart_signals()
 
+def pending_chart_signals():
+    """체크박스에 지금 체크된 신호(차트에 아직 반영되지 않았을 수 있음)."""
     return [
         key
         for key, _ in signal_labels()
         if st.session_state.get(signal_state_key(key), True)
     ]
+
+
+def applied_chart_signals():
+    """차트에 실제로 적용된 신호 키 목록."""
+    init_chart_signals()
+
+    applied = st.session_state.get(APPLIED_SIGNALS_KEY)
+
+    if applied is None:
+        return pending_chart_signals()
+
+    return list(applied)
+
+
+def selected_chart_signals():
+    """차트 렌더링에 쓰는 신호 목록(적용된 선택)."""
+    return applied_chart_signals()
+
+
+def signal_selection_changed():
+    """체크 상태가 적용된 선택과 다른지."""
+    return tuple(pending_chart_signals()) != tuple(applied_chart_signals())
 
 
 def clear_chart_cache():
@@ -2082,14 +2110,16 @@ def render_chart_signal_selector():
     """
     왼쪽 '등록 종목' 창에 붙는 차트 신호 체크박스입니다.
 
-    모든 종목의 종합차트에 공통으로 적용됩니다(기본: 전체 선택).
+    체크·해제는 화면 상태만 바꾸고, 차트 다시 그리기(분석·렌더링)는
+    '선택 적용'을 눌렀을 때 한 번만 일어납니다.
     """
     init_chart_signals()
 
     st.markdown("#### 차트 신호 표시")
 
     st.caption(
-        "항목별로 매수·매도를 함께 표시합니다(전체 차트 공통)."
+        "체크를 바꾼 뒤 '선택 적용'을 누르면 차트에 반영됩니다. "
+        "체크만 바꾸면 다시 그리지 않습니다."
     )
 
     top_left, top_right = st.columns(2)
@@ -2102,7 +2132,6 @@ def render_chart_signal_selector():
         for key, _ in signal_labels():
             st.session_state[signal_state_key(key)] = True
 
-        clear_chart_cache()
         st.rerun()
 
     if top_right.button(
@@ -2113,7 +2142,6 @@ def render_chart_signal_selector():
         for key, _ in signal_labels():
             st.session_state[signal_state_key(key)] = False
 
-        clear_chart_cache()
         st.rerun()
 
     columns = st.columns(2)
@@ -2122,16 +2150,36 @@ def render_chart_signal_selector():
         columns[index % 2].checkbox(
             label,
             key=signal_state_key(key),
-            on_change=clear_chart_cache,
         )
 
-    chosen = selected_chart_signals()
+    pending = pending_chart_signals()
+    applied = applied_chart_signals()
 
-    if len(chosen) == len(signal_labels()):
-        st.caption(f"표시: 전체 {len(chosen)}개")
+    if signal_selection_changed():
+        st.caption("변경됨 — 아직 차트에 반영되지 않았습니다.")
 
-    elif chosen:
-        st.caption(f"표시: {len(chosen)}개 / {len(signal_labels())}개")
+        if st.button(
+            "선택 적용",
+            key="chart_signal_apply",
+            use_container_width=True,
+            type="primary",
+        ):
+            st.session_state[APPLIED_SIGNALS_KEY] = tuple(
+                pending_chart_signals()
+            )
+            st.rerun()
+
+        st.caption(
+            f"적용 중: {len(applied)}개 / 바꾼 뒤: {len(pending)}개"
+        )
+
+        return
+
+    if len(applied) == len(signal_labels()):
+        st.caption(f"표시: 전체 {len(applied)}개")
+
+    elif applied:
+        st.caption(f"표시: {len(applied)}개 / {len(signal_labels())}개")
 
     else:
         st.caption("표시: 없음 (캔들만)")

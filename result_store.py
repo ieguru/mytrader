@@ -1,41 +1,40 @@
 # result_store.py
 """
-마지막 분석 결과 스냅샷의 저장·복원을 담당합니다.
+留덉?留?遺꾩꽍 寃곌낵 ?ㅻ깄?룹쓽 ??Β룸났?먯쓣 ?대떦?⑸땲??
 
-Streamlit Cloud에서 '재접속해도 결과가 보이게' 하려면 두 가지를
-분리해서 봐야 합니다.
+Streamlit Cloud?먯꽌 '?ъ젒?랁빐??寃곌낵媛 蹂댁씠寃? ?섎젮硫???媛吏瑜?遺꾨━?댁꽌 遊먯빞 ?⑸땲??
 
-1) 세션(session_state)은 브라우저 탭이 닫히거나 앱이 잠들면 사라집니다.
-   -> 앱이 시작될 때 저장소에서 읽어와 복원해야 합니다.
+1) ?몄뀡(session_state)? 釉뚮씪?곗? ??씠 ?ロ엳嫄곕굹 ?깆씠 ?좊뱾硫??щ씪吏묐땲??
+   -> ?깆씠 ?쒖옉??????μ냼?먯꽌 ?쎌뼱? 蹂듭썝?댁빞 ?⑸땲??
 
-2) 컨테이너 파일시스템은 재배포(deploy)와 재시작 때 초기화됩니다.
-   -> 로컬 파일만으로는 '영구 보관'이 보장되지 않습니다.
-      그래서 같은 스냅샷을 ① 로컬(gzip), ② 외부 HTTP 저장소,
-         ③ 사용자가 직접 내려받기/올리기 로 모두 다룰 수 있게 합니다.
+2) 而⑦뀒?대꼫 ?뚯씪?쒖뒪?쒖? ?щ같??deploy)? ?ъ떆????珥덇린?붾맗?덈떎.
+   -> 濡쒖뺄 ?뚯씪留뚯쑝濡쒕뒗 '?곴뎄 蹂닿?'??蹂댁옣?섏? ?딆뒿?덈떎.
+      洹몃옒??媛숈? ?ㅻ깄?룹쓣 ??濡쒖뺄(gzip), ???몃? HTTP ??μ냼,
+         ???ъ슜?먭? 吏곸젒 ?대젮諛쏄린/?щ━湲?濡?紐⑤몢 ?ㅻ０ ???덇쾶 ?⑸땲??
 
-스냅샷 형식(버전 9)
+?ㅻ깄???뺤떇(踰꾩쟾 9)
     {
       "version": 9,
       "saved_at": "2026-11-19T16:40:00+09:00",
-      "complete": true | false,          # 실행이 끝까지 갔는지
+      "complete": true | false,          # ?ㅽ뻾???앷퉴吏 媛붾뒗吏
       "period": ["2023-11-19", "2026-11-19"],
       "meta": {"recent_signal_days": 7, "recent_signal_limit": 3},
       "records": [...],
       "results": [
          {
            "stock_name", "ticker", "latest", "messages",
-           "image_filename",              # img/ 폴더의 원본 PNG 이름
-           "preview": {mime,width,height,bytes,data(b64)},  # 저용량 JPEG
+           "image_filename",              # img/ ?대뜑???먮낯 PNG ?대쫫
+           "preview": {mime,width,height,bytes,data(b64)},  # ??⑸웾 JPEG
            "weekly_signals", "combined_signals", "metrics", "trades"
          }
       ]
     }
 
-차트를 원본 PNG로 통째로 넣지 않는 이유:
-    300dpi 5패널 PNG는 장당 1~3MB이고 base64로 33% 더 커집니다.
-    20종목이면 수십 MB -> Streamlit Cloud(1GB)에서 저장·복원이
-    느려지거나 실패합니다. 그래서 스냅샷에는 폭 1200px JPEG
-    미리보기만 담고, 원본은 img/ 폴더 파일을 그대로 참조합니다.
+李⑦듃瑜??먮낯 PNG濡??듭㎏濡??ｌ? ?딅뒗 ?댁쑀:
+    300dpi 5?⑤꼸 PNG???λ떦 1~3MB?닿퀬 base64濡?33% ??而ㅼ쭛?덈떎.
+    20醫낅ぉ?대㈃ ?섏떗 MB -> Streamlit Cloud(1GB)?먯꽌 ??Β룸났?먯씠
+    ?먮젮吏嫄곕굹 ?ㅽ뙣?⑸땲?? 洹몃옒???ㅻ깄?룹뿉????1200px JPEG
+    誘몃━蹂닿린留??닿퀬, ?먮낯? img/ ?대뜑 ?뚯씪??洹몃?濡?李몄“?⑸땲??
 """
 
 from __future__ import annotations
@@ -54,31 +53,31 @@ from pathlib import Path
 import pandas as pd
 from PIL import Image
 
-# 옛 스냅샷(키 이름 변경 전)을 읽을 때 새 키로 옮겨 줍니다.
+# ???ㅻ깄?????대쫫 蹂寃??????쎌쓣 ?????ㅻ줈 ??꺼 以띾땲??
 LEGACY_LATEST_KEYS = {
-    "유목민 신호": "유목민",
-    "유목민 신호일": "유목민일",
-    "유목민 신호 경과일": "유목민 경과일",
-    "유목민 신호 음봉일수": "유목민 음봉일수",
-    "유목민 매도 신호": "유목민 매도",
-    "유목민 매도 신호일": "유목민 매도일",
-    "유목민 매도 신호 경과일": "유목민 매도 경과일",
-    "더블 신호": "더블패턴",
-    "더블 신호일": "더블패턴일",
-    "Weekly 신호": "주MO",
-    "Weekly 신호일": "주MO일",
-    "Weekly+Monthly 신호": "월MO",
-    "Weekly+Monthly 신호일": "월MO일",
-    "Weekly+MA5 신호": "주MO(+MA5)",
-    "Weekly+MA5 신호일": "주MO(+MA5)일",
-    "당일 Weekly 신호": "당일 주MO",
-    "당일 Weekly+Monthly 신호": "당일 월MO",
-    "당일 Weekly+MA5 신호": "당일 주MO(+MA5)",
+    "?좊ぉ誘??좏샇": "?좊ぉ誘?,
+    "?좊ぉ誘??좏샇??: "?좊ぉ誘쇱씪",
+    "?좊ぉ誘??좏샇 寃쎄낵??: "?좊ぉ誘?寃쎄낵??,
+    "?좊ぉ誘??좏샇 ?뚮큺?쇱닔": "?좊ぉ誘??뚮큺?쇱닔",
+    "?좊ぉ誘?留ㅻ룄 ?좏샇": "?좊ぉ誘?留ㅻ룄",
+    "?좊ぉ誘?留ㅻ룄 ?좏샇??: "?좊ぉ誘?留ㅻ룄??,
+    "?좊ぉ誘?留ㅻ룄 ?좏샇 寃쎄낵??: "?좊ぉ誘?留ㅻ룄 寃쎄낵??,
+    "?붾툝 ?좏샇": "?붾툝?⑦꽩",
+    "?붾툝 ?좏샇??: "?붾툝?⑦꽩??,
+    "Weekly ?좏샇": "二퍶O",
+    "Weekly ?좏샇??: "二퍶O??,
+    "Weekly+Monthly ?좏샇": "?봎O",
+    "Weekly+Monthly ?좏샇??: "?봎O??,
+    "Weekly+MA5 ?좏샇": "二퍶O(+MA5)",
+    "Weekly+MA5 ?좏샇??: "二퍶O(+MA5)??,
+    "?뱀씪 Weekly ?좏샇": "?뱀씪 二퍶O",
+    "?뱀씪 Weekly+Monthly ?좏샇": "?뱀씪 ?봎O",
+    "?뱀씪 Weekly+MA5 ?좏샇": "?뱀씪 二퍶O(+MA5)",
 }
 
 
 def migrate_keys(value):
-    """dict 안의 옛 키를 새 키로 바꿉니다(중첩 구조 전체)."""
+    """dict ?덉쓽 ???ㅻ? ???ㅻ줈 諛붽퓠?덈떎(以묒꺽 援ъ“ ?꾩껜)."""
     if isinstance(value, dict):
         return {
             LEGACY_LATEST_KEYS.get(key, key): migrate_keys(item)
@@ -93,32 +92,31 @@ def migrate_keys(value):
 
 SNAPSHOT_VERSION = 16
 
-# 미리보기 설정 (스냅샷 1건이 수 MB를 넘지 않도록)
+# 誘몃━蹂닿린 ?ㅼ젙 (?ㅻ깄??1嫄댁씠 ??MB瑜??섏? ?딅룄濡?
 PREVIEW_MAX_WIDTH = 1200
 PREVIEW_QUALITIES = (82, 75, 68, 60, 52, 44)
 PREVIEW_TARGET_BYTES = 320_000
 
 REQUIRED_LATEST_KEYS = {
-    "주MO",
-    "월MO",
-    "주MO일",
-    "월MO일",
-    "신호 조회 일수",
+    "二퍶O",
+    "?봎O",
+    "二퍶O??,
+    "?봎O??,
+    "?좏샇 議고쉶 ?쇱닔",
     "PER",
-    "PER 분기",
+    "PER 遺꾧린",
 }
 
 
 class SnapshotError(ValueError):
-    """저장 결과를 복원할 수 없을 때 발생합니다(사용자에게 보여줄 메시지)."""
+    """???寃곌낵瑜?蹂듭썝?????놁쓣 ??諛쒖깮?⑸땲???ъ슜?먯뿉寃?蹂댁뿬以?硫붿떆吏)."""
 
 
 # =========================================================
-# JSON 변환
-# =========================================================
+# JSON 蹂??# =========================================================
 
 def json_safe(value):
-    """pandas/numpy 값과 결측값을 엄격한 JSON 값으로 바꿉니다."""
+    """pandas/numpy 媛믨낵 寃곗륫媛믪쓣 ?꾧꺽??JSON 媛믪쑝濡?諛붽퓠?덈떎."""
     if value is None or value is pd.NA or value is pd.NaT:
         return None
 
@@ -148,18 +146,18 @@ def json_safe(value):
         return json_safe(value.item())
 
     raise TypeError(
-        "JSON으로 저장할 수 없는 자료형입니다: "
+        "JSON?쇰줈 ??ν븷 ???녿뒗 ?먮즺?뺤엯?덈떎: "
         f"{type(value).__name__}"
     )
 
 
 def frame_to_json(frame):
     """
-    DataFrame을 인덱스·dtype까지 보존하는 JSON(dict)으로 바꿉니다.
+    DataFrame???몃뜳?ㅒ톎type源뚯? 蹂댁〈?섎뒗 JSON(dict)?쇰줈 諛붽퓠?덈떎.
 
-    dtype을 함께 저장하는 이유:
-        to_json/read_json 왕복에서 60.0 -> 60(int)처럼
-        표시 형식이 바뀌어 승률 '60.0%'가 '60%'로 보이는 문제를 막습니다.
+    dtype???④퍡 ??ν븯???댁쑀:
+        to_json/read_json ?뺣났?먯꽌 60.0 -> 60(int)泥섎읆
+        ?쒖떆 ?뺤떇??諛붾뚯뼱 ?밸쪧 '60.0%'媛 '60%'濡?蹂댁씠??臾몄젣瑜?留됱뒿?덈떎.
     """
     if frame is None or not isinstance(frame, pd.DataFrame):
         return None
@@ -180,16 +178,16 @@ def frame_to_json(frame):
 
 
 def json_to_frame(data):
-    """frame_to_json의 결과를 DataFrame으로 되돌립니다(구형식도 허용)."""
+    """frame_to_json??寃곌낵瑜?DataFrame?쇰줈 ?섎룎由쎈땲??援ы삎?앸룄 ?덉슜)."""
     if not data:
         return pd.DataFrame()
 
-    # 신형식 {"data": {split}, "dtypes": {...}}
-    # 구형식 {columns, index, data(list)} — 'data' 키가 리스트이므로 구분 필요
+    # ?좏삎??{"data": {split}, "dtypes": {...}}
+    # 援ы삎??{columns, index, data(list)} ??'data' ?ㅺ? 由ъ뒪?몄씠誘濡?援щ텇 ?꾩슂
     if isinstance(data, dict) and isinstance(data.get("data"), dict):
         split = data["data"]
         dtypes = data.get("dtypes") or {}
-    else:  # 이전 형식(plain split)
+    else:  # ?댁쟾 ?뺤떇(plain split)
         split = data
         dtypes = {}
 
@@ -208,17 +206,17 @@ def json_to_frame(data):
         try:
             frame[column] = frame[column].astype(dtype)
         except (TypeError, ValueError):
-            pass  # 캐스팅 불가하면 pandas 추론값을 그대로 씁니다.
+            pass  # 罹먯뒪??遺덇??섎㈃ pandas 異붾줎媛믪쓣 洹몃?濡??곷땲??
 
     return frame
 
 
 # =========================================================
-# 차트 미리보기
+# 李⑦듃 誘몃━蹂닿린
 # =========================================================
 
 def make_preview(png_bytes, max_width=PREVIEW_MAX_WIDTH):
-    """PNG를 스냅샷용 JPEG 미리보기로 줄입니다."""
+    """PNG瑜??ㅻ깄?룹슜 JPEG 誘몃━蹂닿린濡?以꾩엯?덈떎."""
     if not png_bytes:
         return None
 
@@ -260,7 +258,7 @@ def make_preview(png_bytes, max_width=PREVIEW_MAX_WIDTH):
 
 
 # =========================================================
-# 스냅샷 생성 / 복원
+# ?ㅻ깄???앹꽦 / 蹂듭썝
 # =========================================================
 
 def build_snapshot(
@@ -272,9 +270,9 @@ def build_snapshot(
     meta=None,
     source="app",
 ):
-    """분석 결과 목록을 저장 가능한 스냅샷(dict)으로 만듭니다."""
+    """遺꾩꽍 寃곌낵 紐⑸줉?????媛?ν븳 ?ㅻ깄??dict)?쇰줈 留뚮벊?덈떎."""
     if not results:
-        raise SnapshotError("저장할 분석 결과가 없습니다.")
+        raise SnapshotError("??ν븷 遺꾩꽍 寃곌낵媛 ?놁뒿?덈떎.")
 
     saved_at = saved_at or datetime.now().astimezone().isoformat(
         timespec="seconds"
@@ -317,26 +315,26 @@ def build_snapshot(
 
 def restore_snapshot(payload, image_dir=None):
     """
-    스냅샷을 세션에서 쓰는 결과 목록으로 되돌립니다.
+    ?ㅻ깄?룹쓣 ?몄뀡?먯꽌 ?곕뒗 寃곌낵 紐⑸줉?쇰줈 ?섎룎由쎈땲??
 
-    차트는 ① img/ 폴더의 원본 PNG를 먼저 찾고,
-             ② 없으면 스냅샷에 든 JPEG 미리보기를 사용합니다.
+    李⑦듃????img/ ?대뜑???먮낯 PNG瑜?癒쇱? 李얘퀬,
+             ???놁쑝硫??ㅻ깄?룹뿉 ??JPEG 誘몃━蹂닿린瑜??ъ슜?⑸땲??
     """
     if not isinstance(payload, dict):
-        raise SnapshotError("저장 결과가 비어 있습니다.")
+        raise SnapshotError("???寃곌낵媛 鍮꾩뼱 ?덉뒿?덈떎.")
 
     version = payload.get("version")
 
     if version != SNAPSHOT_VERSION:
         raise SnapshotError(
-            f"저장 결과 형식이 다릅니다(저장 버전 {version}, "
-            f"현재 {SNAPSHOT_VERSION})."
+            f"???寃곌낵 ?뺤떇???ㅻ쫭?덈떎(???踰꾩쟾 {version}, "
+            f"?꾩옱 {SNAPSHOT_VERSION})."
         )
 
     items = payload.get("results") or []
 
     if not items:
-        raise SnapshotError("저장 결과에 종목 데이터가 없습니다.")
+        raise SnapshotError("???寃곌낵??醫낅ぉ ?곗씠?곌? ?놁뒿?덈떎.")
 
     meta = payload.get("meta") or {}
     expected_days = meta.get("recent_signal_days")
@@ -353,22 +351,22 @@ def restore_snapshot(payload, image_dir=None):
 
         if missing:
             raise SnapshotError(
-                "저장 결과에 최신 신호·PER 정보가 없습니다"
-                f"(누락: {', '.join(sorted(missing))})."
+                "???寃곌낵??理쒖떊 ?좏샇쨌PER ?뺣낫媛 ?놁뒿?덈떎"
+                f"(?꾨씫: {', '.join(sorted(missing))})."
             )
 
-        if expected_days and latest.get("신호 조회 일수") != expected_days:
+        if expected_days and latest.get("?좏샇 議고쉶 ?쇱닔") != expected_days:
             raise SnapshotError(
-                "저장 결과의 신호 조회 기간이 현재 설정과 다릅니다."
+                "???寃곌낵???좏샇 議고쉶 湲곌컙???꾩옱 ?ㅼ젙怨??ㅻ쫭?덈떎."
             )
 
         if (
             expected_limit
-            and latest.get("신호 개수 제한") is not None
-            and latest.get("신호 개수 제한") != expected_limit
+            and latest.get("?좏샇 媛쒖닔 ?쒗븳") is not None
+            and latest.get("?좏샇 媛쒖닔 ?쒗븳") != expected_limit
         ):
             raise SnapshotError(
-                "저장 결과의 신호 개수 설정이 현재와 다릅니다."
+                "???寃곌낵???좏샇 媛쒖닔 ?ㅼ젙???꾩옱? ?ㅻ쫭?덈떎."
             )
 
         image_bytes = None
@@ -392,8 +390,8 @@ def restore_snapshot(payload, image_dir=None):
                 is_preview = True
                 preview_count += 1
                 image_note = (
-                    "원본 차트 파일(img/)이 없어 압축 미리보기로 표시합니다. "
-                    "원본이 필요하면 '분석 실행'을 다시 눌러 주세요."
+                    "?먮낯 李⑦듃 ?뚯씪(img/)???놁뼱 ?뺤텞 誘몃━蹂닿린濡??쒖떆?⑸땲?? "
+                    "?먮낯???꾩슂?섎㈃ '遺꾩꽍 ?ㅽ뻾'???ㅼ떆 ?뚮윭 二쇱꽭??"
                 )
 
                 if image_name:
@@ -426,18 +424,18 @@ def restore_snapshot(payload, image_dir=None):
         })
 
     if not results:
-        raise SnapshotError("복원할 수 있는 종목 결과가 없습니다.")
+        raise SnapshotError("蹂듭썝?????덈뒗 醫낅ぉ 寃곌낵媛 ?놁뒿?덈떎.")
 
     if not payload.get("complete", True):
         notes.append(
-            f"마지막 실행이 끝나기 전에 저장된 부분 결과입니다"
-            f"(종목 {len(results)}개)."
+            f"留덉?留??ㅽ뻾???앸굹湲??꾩뿉 ??λ맂 遺遺?寃곌낵?낅땲??
+            f"(醫낅ぉ {len(results)}媛?."
         )
 
     if preview_count:
         notes.append(
-            f"{preview_count}개 종목의 차트는 원본 PNG가 없어 "
-            "미리보기로 표시합니다."
+            f"{preview_count}媛?醫낅ぉ??李⑦듃???먮낯 PNG媛 ?놁뼱 "
+            "誘몃━蹂닿린濡??쒖떆?⑸땲??"
         )
 
     return {
@@ -452,11 +450,10 @@ def restore_snapshot(payload, image_dir=None):
 
 
 # =========================================================
-# 직렬화
-# =========================================================
+# 吏곷젹??# =========================================================
 
 def dumps(payload):
-    """스냅샷을 gzip 압축 JSON 바이트로 만듭니다."""
+    """?ㅻ깄?룹쓣 gzip ?뺤텞 JSON 諛붿씠?몃줈 留뚮벊?덈떎."""
     text = json.dumps(
         payload,
         ensure_ascii=False,
@@ -467,12 +464,12 @@ def dumps(payload):
 
 
 def loads(blob):
-    """gzip 또는 일반 JSON 바이트를 스냅샷(dict)으로 읽습니다."""
+    """gzip ?먮뒗 ?쇰컲 JSON 諛붿씠?몃? ?ㅻ깄??dict)?쇰줈 ?쎌뒿?덈떎."""
     if isinstance(blob, str):
         blob = blob.encode("utf-8")
 
     if not isinstance(blob, (bytes, bytearray)):
-        raise SnapshotError("저장 파일 형식을 읽을 수 없습니다.")
+        raise SnapshotError("????뚯씪 ?뺤떇???쎌쓣 ???놁뒿?덈떎.")
 
     if bytes(blob[:2]) == b"\x1f\x8b":
         blob = gzip.decompress(blob)
@@ -481,14 +478,14 @@ def loads(blob):
 
 
 # =========================================================
-# 저장소 구현
+# ??μ냼 援ы쁽
 # =========================================================
 
 class LocalStore:
-    """컨테이너 파일시스템에 gzip 스냅샷을 원자적으로 기록합니다.
+    """而⑦뀒?대꼫 ?뚯씪?쒖뒪?쒖뿉 gzip ?ㅻ깄?룹쓣 ?먯옄?곸쑝濡?湲곕줉?⑸땲??
 
-    주의: Streamlit Cloud는 재배포·재시작 시 이 파일이 사라집니다.
-    같은 컨테이너가 살아 있는 동안의 '재접속 복원'은 이 저장소로 충분합니다.
+    二쇱쓽: Streamlit Cloud???щ같??룹옱?쒖옉 ?????뚯씪???щ씪吏묐땲??
+    媛숈? 而⑦뀒?대꼫媛 ?댁븘 ?덈뒗 ?숈븞??'?ъ젒??蹂듭썝'? ????μ냼濡?異⑸텇?⑸땲??
     """
 
     backend = "local"
@@ -526,17 +523,17 @@ class LocalStore:
         return self.path.read_bytes()
 
     def describe(self):
-        return f"로컬 파일 · output/{self.path.name}"
+        return f"濡쒖뺄 ?뚯씪 쨌 output/{self.path.name}"
 
 
 class HttpStore:
-    """외부 HTTP 저장소(S3 presigned URL, Supabase Storage 등)에 보관합니다.
+    """?몃? HTTP ??μ냼(S3 presigned URL, Supabase Storage ????蹂닿??⑸땲??
 
-    st.secrets 예시:
+    st.secrets ?덉떆:
         [result_store]
         backend = "http"
         url = "https://.../last_analysis.json.gz"
-        token = "..."      # Authorization: Bearer (선택)
+        token = "..."      # Authorization: Bearer (?좏깮)
     """
 
     backend = "http"
@@ -556,7 +553,7 @@ class HttpStore:
         return headers
 
     def _requests(self):
-        import requests  # 지연 import: 로컬 모드에서는 필요 없습니다.
+        import requests  # 吏??import: 濡쒖뺄 紐⑤뱶?먯꽌???꾩슂 ?놁뒿?덈떎.
 
         return requests
 
@@ -608,27 +605,27 @@ class HttpStore:
         return response.content
 
     def describe(self):
-        return "외부 HTTP 저장소"
+        return "?몃? HTTP ??μ냼"
 
 
 class GitHubStore:
     """
-    GitHub 저장소에 커밋된 스냅샷을 읽습니다(읽기 전용).
+    GitHub ??μ냼??而ㅻ컠???ㅻ깄?룹쓣 ?쎌뒿?덈떎(?쎄린 ?꾩슜).
 
-    왜 필요한가
-        Actions가 결과를 저장소에 커밋해도 Streamlit Cloud가
-        항상 즉시 재배포되는 것은 아닙니다(수동 재시작·브랜치 불일치 등).
-        그러면 앱은 옛 파일을 계속 보여 줍니다.
-        이 저장소를 쓰면 앱이 깨어날 때마다 저장소의 최신 스냅샷을
-        직접 가져오므로, 재배포를 기다리지 않고 결과를 볼 수 있습니다.
+    ???꾩슂?쒓?
+        Actions媛 寃곌낵瑜???μ냼??而ㅻ컠?대룄 Streamlit Cloud媛
+        ??긽 利됱떆 ?щ같?щ릺??寃껋? ?꾨떃?덈떎(?섎룞 ?ъ떆?뫢룸툕?쒖튂 遺덉씪移???.
+        洹몃윭硫??깆? ???뚯씪??怨꾩냽 蹂댁뿬 以띾땲??
+        ????μ냼瑜??곕㈃ ?깆씠 源⑥뼱???뚮쭏????μ냼??理쒖떊 ?ㅻ깄?룹쓣
+        吏곸젒 媛?몄삤誘濡? ?щ같?щ? 湲곕떎由ъ? ?딄퀬 寃곌낵瑜?蹂????덉뒿?덈떎.
 
-    설정 예시 (.streamlit/secrets.toml)
+    ?ㅼ젙 ?덉떆 (.streamlit/secrets.toml)
         [result_store]
         backend = "github"
         repo    = "owner/repo"
         path    = "output/last_analysis.json.gz"
         branch  = "main"
-        token   = "ghp_..."     # private 저장소면 필요
+        token   = "ghp_..."     # private ??μ냼硫??꾩슂
     """
 
     backend = "github"
@@ -655,7 +652,7 @@ class GitHubStore:
         return f"{self.api_base}/repos/{self.repo}/contents/{self.path}"
 
     def _session(self):
-        import requests  # 지연 import
+        import requests  # 吏??import
 
         session = requests.Session()
         headers = {
@@ -670,7 +667,7 @@ class GitHubStore:
         return session
 
     def fetch_bytes(self):
-        """스냅샷 원본 바이트를 가져옵니다(없으면 None)."""
+        """?ㅻ깄???먮낯 諛붿씠?몃? 媛?몄샃?덈떎(?놁쑝硫?None)."""
         session = self._session()
 
         response = session.get(
@@ -696,21 +693,21 @@ class GitHubStore:
         return self.fetch_bytes()
 
     def save(self, payload):
-        # 배치는 git commit으로 올립니다. 앱에서는 로컬에 저장합니다.
+        # 諛곗튂??git commit?쇰줈 ?щ┰?덈떎. ?깆뿉?쒕뒗 濡쒖뺄????ν빀?덈떎.
         raise SnapshotError(
-            "GitHub 저장소는 읽기 전용입니다(결과는 배치가 커밋합니다)."
+            "GitHub ??μ냼???쎄린 ?꾩슜?낅땲??寃곌낵??諛곗튂媛 而ㅻ컠?⑸땲??."
         )
 
     def describe(self):
-        return f"GitHub {self.repo} · {self.branch}:{self.path}"
+        return f"GitHub {self.repo} 쨌 {self.branch}:{self.path}"
 
 
 class FallbackStore:
     """
-    여러 저장소를 함께 사용합니다.
+    ?щ윭 ??μ냼瑜??④퍡 ?ъ슜?⑸땲??
 
-    - 읽기: 둘 다 읽어 '더 최신(saved_at)' 스냅샷을 씁니다.
-    - 쓰기: 로컬에 저장합니다(원격은 읽기 전용).
+    - ?쎄린: ?????쎌뼱 '??理쒖떊(saved_at)' ?ㅻ깄?룹쓣 ?곷땲??
+    - ?곌린: 濡쒖뺄????ν빀?덈떎(?먭꺽? ?쎄린 ?꾩슜).
     """
 
     backend = "fallback"
@@ -732,7 +729,7 @@ class FallbackStore:
                 payload = store.load()
 
             except Exception:
-                continue  # 한 저장소 장애가 복원을 막지 않게
+                continue  # ????μ냼 ?μ븷媛 蹂듭썝??留됱? ?딄쾶
 
             if not payload:
                 continue
@@ -762,16 +759,16 @@ class FallbackStore:
         return None
 
     def describe(self):
-        return " · ".join(store.describe() for store in self.stores)
+        return " 쨌 ".join(store.describe() for store in self.stores)
 
 
 def make_store(base_dir, secrets=None, filename="last_analysis.json.gz"):
     """
-    설정에 맞는 저장소를 만듭니다.
+    ?ㅼ젙??留욌뒗 ??μ냼瑜?留뚮벊?덈떎.
 
-    backend = "local"   (기본) output/ 아래 파일
-    backend = "http"    외부 HTTP 저장소(읽기/쓰기)
-    backend = "github"  저장소에 커밋된 스냅샷 읽기 + 로컬 쓰기
+    backend = "local"   (湲곕낯) output/ ?꾨옒 ?뚯씪
+    backend = "http"    ?몃? HTTP ??μ냼(?쎄린/?곌린)
+    backend = "github"  ??μ냼??而ㅻ컠???ㅻ깄???쎄린 + 濡쒖뺄 ?곌린
     """
     config = {}
 
