@@ -1,21 +1,20 @@
 # notifier.py
 """
-배치 결과를 텔레그램으로 보냅니다.
+諛곗튂 寃곌낵瑜??붾젅洹몃옩?쇰줈 蹂대깄?덈떎.
 
-설계 원칙
-- 텔레그램 장애가 배치를 실패시키지 않습니다(호출부에서 예외를 흡수).
-- 메시지는 4096자 제한이 있어 자동 분할합니다.
-- HTML parse_mode 사용: MarkdownV2는 이스케이프 규칙이 까다로워
-  종목명에 특수문자가 들어오면 조용히 실패합니다. HTML은
-  &, <, > 세 가지만 escape하면 됩니다.
-- 429(Too Many Requests)는 retry_after만큼 기다렸다가 재시도합니다.
-- 신호가 없는 날에도 요약을 보냅니다. '조용한 날 = 장애'를
-  구분할 수 없게 되기 때문입니다.
+?ㅺ퀎 ?먯튃
+- ?붾젅洹몃옩 ?μ븷媛 諛곗튂瑜??ㅽ뙣?쒗궎吏 ?딆뒿?덈떎(?몄텧遺?먯꽌 ?덉쇅瑜??≪닔).
+- 硫붿떆吏??4096???쒗븳???덉뼱 ?먮룞 遺꾪븷?⑸땲??
+- HTML parse_mode ?ъ슜: MarkdownV2???댁뒪耳?댄봽 洹쒖튃??源뚮떎濡쒖썙
+  醫낅ぉ紐낆뿉 ?뱀닔臾몄옄媛 ?ㅼ뼱?ㅻ㈃ 議곗슜???ㅽ뙣?⑸땲?? HTML?
+  &, <, > ??媛吏留?escape?섎㈃ ?⑸땲??
+- 429(Too Many Requests)??retry_after留뚰겮 湲곕떎?몃떎媛 ?ъ떆?꾪빀?덈떎.
+- ?좏샇媛 ?녿뒗 ?좎뿉???붿빟??蹂대깄?덈떎. '議곗슜????= ?μ븷'瑜?  援щ텇?????녾쾶 ?섍린 ?뚮Ц?낅땲??
 
-환경변수 / secrets
-    TELEGRAM_BOT_TOKEN   BotFather가 준 토큰
-    TELEGRAM_CHAT_ID     받을 chat_id (개인/그룹)
-    TELEGRAM_DISABLE=1   알림 끄기(테스트용)
+?섍꼍蹂??/ secrets
+    TELEGRAM_BOT_TOKEN   BotFather媛 以 ?좏겙
+    TELEGRAM_CHAT_ID     諛쏆쓣 chat_id (媛쒖씤/洹몃９)
+    TELEGRAM_DISABLE=1   ?뚮┝ ?꾧린(?뚯뒪?몄슜)
 """
 
 from __future__ import annotations
@@ -30,19 +29,19 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 TELEGRAM_LIMIT = 4096
-SAFE_LIMIT = 3800          # 분할 여유(헤더/푸터 자리)
+SAFE_LIMIT = 3800          # 遺꾪븷 ?ъ쑀(?ㅻ뜑/?명꽣 ?먮━)
 DEFAULT_API_BASE = "https://api.telegram.org"
 
-BUY_LABEL = "매수"
-SELL_LABEL = "매도"
+BUY_LABEL = "留ㅼ닔"
+SELL_LABEL = "留ㅻ룄"
 
 
 class TelegramError(RuntimeError):
-    """텔레그램 API가 ok=false 또는 예상 밖 응답을 준 경우."""
+    """?붾젅洹몃옩 API媛 ok=false ?먮뒗 ?덉긽 諛??묐떟??以 寃쎌슦."""
 
 
 # =========================================================
-# 설정
+# ?ㅼ젙
 # =========================================================
 
 @dataclass
@@ -60,7 +59,7 @@ class TelegramConfig:
 
 
 def config_from_env(environ, api_base=None):
-    """환경변수에서 설정을 읽습니다."""
+    """?섍꼍蹂?섏뿉???ㅼ젙???쎌뒿?덈떎."""
     return TelegramConfig(
         token=str(environ.get("TELEGRAM_BOT_TOKEN") or "").strip(),
         chat_id=str(environ.get("TELEGRAM_CHAT_ID") or "").strip(),
@@ -75,11 +74,11 @@ def notification_disabled(environ):
 
 
 # =========================================================
-# 메시지 조립
+# 硫붿떆吏 議곕┰
 # =========================================================
 
 def esc(value):
-    """HTML parse_mode용 escape."""
+    """HTML parse_mode??escape."""
     return html.escape(str(value), quote=False)
 
 
@@ -107,47 +106,47 @@ def format_per(value):
         return "-"
 
 
-def build_summary(records, run_date=None, title="일일 종목 분석"):
+def build_summary(records, run_date=None, title="?쇱씪 醫낅ぉ 遺꾩꽍"):
     """
-    배치 실행 내역(records)으로 텔레그램 요약 HTML을 만듭니다.
+    諛곗튂 ?ㅽ뻾 ?댁뿭(records)?쇰줈 ?붾젅洹몃옩 ?붿빟 HTML??留뚮벊?덈떎.
 
-    records 항목( batch_daily.py가 만드는 형식 )
-        종목명, 종목코드, 상태(완료/실패),
-        기준일, 신호, 신호일, 종가, PER, 차트, 경고
+    records ??ぉ( batch_daily.py媛 留뚮뱶???뺤떇 )
+        醫낅ぉ紐? 醫낅ぉ肄붾뱶, ?곹깭(?꾨즺/?ㅽ뙣),
+        湲곗??? ?좏샇, ?좏샇?? 醫낃?, PER, 李⑦듃, 寃쎄퀬
     """
     records = list(records or [])
-    done = [r for r in records if r.get("상태") == "완료"]
-    failed = [r for r in records if r.get("상태") == "실패"]
+    done = [r for r in records if r.get("?곹깭") == "?꾨즺"]
+    failed = [r for r in records if r.get("?곹깭") == "?ㅽ뙣"]
 
-    buys = [r for r in done if r.get("신호") == BUY_LABEL]
-    sells = [r for r in done if r.get("신호") == SELL_LABEL]
+    buys = [r for r in done if r.get("?좏샇") == BUY_LABEL]
+    sells = [r for r in done if r.get("?좏샇") == SELL_LABEL]
     quiet = [
         r for r in done
-        if r.get("신호") not in (BUY_LABEL, SELL_LABEL)
+        if r.get("?좏샇") not in (BUY_LABEL, SELL_LABEL)
     ]
 
-    # 데이터 기준일: 가장 많이 등장한 값(휴장일이면 직전 거래일)
+    # ?곗씠??湲곗??? 媛??留롮씠 ?깆옣??媛??댁옣?쇱씠硫?吏곸쟾 嫄곕옒??
     basis = ""
     if done:
         counts = {}
         for row in done:
-            key = str(row.get("기준일") or "")
+            key = str(row.get("湲곗???) or "")
             counts[key] = counts.get(key, 0) + 1
         basis = max(counts, key=counts.get)
 
-    header = f"📊 <b>{esc(title)}</b>"
+    header = f"?뱤 <b>{esc(title)}</b>"
 
     if run_date:
-        header += f" · {esc(run_date)}"
+        header += f" 쨌 {esc(run_date)}"
 
     lines = [header]
 
     if basis:
-        lines.append(f"데이터 기준일 <b>{esc(basis)}</b>")
+        lines.append(f"?곗씠??湲곗???<b>{esc(basis)}</b>")
 
     lines.append(
-        f"완료 <b>{len(done)}</b> / 실패 <b>{len(failed)}</b>"
-        f" / 전체 <b>{len(records)}</b>"
+        f"?꾨즺 <b>{len(done)}</b> / ?ㅽ뙣 <b>{len(failed)}</b>"
+        f" / ?꾩껜 <b>{len(records)}</b>"
     )
     lines.append("")
 
@@ -155,63 +154,63 @@ def build_summary(records, run_date=None, title="일일 종목 분석"):
         if not rows:
             return
 
-        lines.append(f"{icon} <b>{label} {len(rows)}종목</b>")
+        lines.append(f"{icon} <b>{label} {len(rows)}醫낅ぉ</b>")
 
         for row in rows:
-            name = esc(row.get("종목명", "?"))
-            price = format_price(row.get("종가"))
+            name = esc(row.get("醫낅ぉ紐?, "?"))
+            price = format_price(row.get("醫낃?"))
             per = format_per(row.get("PER"))
-            day = str(row.get("신호일") or "")
-            tail = f" · PER {per}" if per != "-" else ""
+            day = str(row.get("?좏샇??) or "")
+            tail = f" 쨌 PER {per}" if per != "-" else ""
             when = f" ({esc(day)})" if day else ""
             lines.append(
-                f"• <b>{name}</b> — {price}원{tail}{when}"
+                f"??<b>{name}</b> ??{price}??tail}{when}"
             )
 
         lines.append("")
 
-    signal_block(buys, "🟢", "매수 신호")
-    signal_block(sells, "🔴", "매도 신호")
+    signal_block(buys, "?윟", "留ㅼ닔 ?좏샇")
+    signal_block(sells, "?뵶", "留ㅻ룄 ?좏샇")
 
     if not buys and not sells:
-        lines.append("⚪ 오늘 새 매매 신호는 없습니다.")
+        lines.append("???ㅻ뒛 ??留ㅻℓ ?좏샇???놁뒿?덈떎.")
         lines.append("")
 
     if quiet:
-        lines.append(f"⚪ 신호 없음 {len(quiet)}종목")
+        lines.append(f"???좏샇 ?놁쓬 {len(quiet)}醫낅ぉ")
 
-    # PER 계산 가능 종목 수(재무 엑셀 유무 파악용)
+    # PER 怨꾩궛 媛??醫낅ぉ ???щТ ?묒? ?좊Т ?뚯븙??
     per_ready = sum(
         1 for row in done
         if format_per(row.get("PER")) != "-"
     )
     lines.append(
-        f"📄 PER 산출 {per_ready}/{len(done)}종목"
-        " (엑셀 없는 종목은 목표가·PER 제외)"
+        f"?뱞 PER ?곗텧 {per_ready}/{len(done)}醫낅ぉ"
+        " (?묒? ?녿뒗 醫낅ぉ? 紐⑺몴媛쨌PER ?쒖쇅)"
     )
 
-    warned = [r for r in done if str(r.get("경고") or "").strip()]
+    warned = [r for r in done if str(r.get("寃쎄퀬") or "").strip()]
     if warned:
-        lines.append(f"⚠️ 경고 {len(warned)}종목")
+        lines.append(f"?좑툘 寃쎄퀬 {len(warned)}醫낅ぉ")
 
     if failed:
         lines.append("")
-        lines.append(f"❌ <b>실패 {len(failed)}종목</b>")
+        lines.append(f"??<b>?ㅽ뙣 {len(failed)}醫낅ぉ</b>")
 
         for row in failed[:5]:
-            reason = str(row.get("경고") or "")[:120]
+            reason = str(row.get("寃쎄퀬") or "")[:120]
             lines.append(
-                f"• {esc(row.get('종목명', '?'))}: {esc(reason)}"
+                f"??{esc(row.get('醫낅ぉ紐?, '?'))}: {esc(reason)}"
             )
 
         if len(failed) > 5:
-            lines.append(f"• 외 {len(failed) - 5}종목")
+            lines.append(f"????{len(failed) - 5}醫낅ぉ")
 
     return "\n".join(lines)
 
 
 def split_message(text, limit=SAFE_LIMIT):
-    """4096자 제한에 맞춰 줄 단위로 나눕니다."""
+    """4096???쒗븳??留욎떠 以??⑥쐞濡??섎닏?덈떎."""
     if len(text) <= limit:
         return [text]
 
@@ -219,7 +218,7 @@ def split_message(text, limit=SAFE_LIMIT):
     current = ""
 
     for line in text.split("\n"):
-        # 한 줄이 limit보다 길면 강제로 자릅니다.
+        # ??以꾩씠 limit蹂대떎 湲몃㈃ 媛뺤젣濡??먮쫭?덈떎.
         while len(line) > limit:
             if current:
                 chunks.append(current)
@@ -248,13 +247,13 @@ def split_message(text, limit=SAFE_LIMIT):
 
 
 # =========================================================
-# 전송
+# ?꾩넚
 # =========================================================
 
 @dataclass
 class TelegramNotifier:
     config: TelegramConfig
-    session: object = None            # requests.Session 주입(테스트용)
+    session: object = None            # requests.Session 二쇱엯(?뚯뒪?몄슜)
     sleep: object = field(default=time.sleep)
     sent: list = field(default_factory=list)
 
@@ -272,18 +271,18 @@ class TelegramNotifier:
             payload = response.json()
         except ValueError:
             raise TelegramError(
-                f"응답을 해석할 수 없습니다(HTTP {response.status_code})"
+                f"?묐떟???댁꽍?????놁뒿?덈떎(HTTP {response.status_code})"
             ) from None
 
         if payload.get("ok"):
             return payload.get("result")
 
-        description = payload.get("description", "알 수 없는 오류")
+        description = payload.get("description", "?????녿뒗 ?ㅻ쪟")
         error_code = payload.get("error_code", response.status_code)
         raise TelegramError(f"{error_code}: {description}")
 
     def _request(self, method, json_body=None, files=None, data=None):
-        """429/5xx는 재시도하고, 4xx는 즉시 실패합니다."""
+        """429/5xx???ъ떆?꾪븯怨? 4xx??利됱떆 ?ㅽ뙣?⑸땲??"""
         last_error = None
 
         for attempt in range(1, self.config.retries + 1):
@@ -295,9 +294,9 @@ class TelegramNotifier:
                     data=data,
                     timeout=self.config.timeout,
                 )
-            except Exception as error:      # 네트워크 오류
+            except Exception as error:      # ?ㅽ듃?뚰겕 ?ㅻ쪟
                 last_error = TelegramError(
-                    f"네트워크 오류: {type(error).__name__}"
+                    f"?ㅽ듃?뚰겕 ?ㅻ쪟: {type(error).__name__}"
                 )
 
                 if attempt < self.config.retries:
@@ -317,11 +316,11 @@ class TelegramNotifier:
                 except (ValueError, TypeError):
                     pass
 
-                last_error = TelegramError("429: 요청이 너무 많습니다")
+                last_error = TelegramError("429: ?붿껌???덈Т 留롮뒿?덈떎")
 
                 if attempt < self.config.retries:
                     logger.warning(
-                        "텔레그램 429 — %s초 후 재시도", retry_after
+                        "?붾젅洹몃옩 429 ??%s珥????ъ떆??, retry_after
                     )
                     self.sleep(retry_after)
 
@@ -329,7 +328,7 @@ class TelegramNotifier:
 
             if response.status_code >= 500:
                 last_error = TelegramError(
-                    f"{response.status_code}: 서버 오류"
+                    f"{response.status_code}: ?쒕쾭 ?ㅻ쪟"
                 )
 
                 if attempt < self.config.retries:
@@ -339,14 +338,14 @@ class TelegramNotifier:
 
             return self._handle(response)
 
-        raise last_error or TelegramError("전송에 실패했습니다")
+        raise last_error or TelegramError("?꾩넚???ㅽ뙣?덉뒿?덈떎")
 
     # -----------------------------------------------------
-    # 공개 API
+    # 怨듦컻 API
     # -----------------------------------------------------
 
     def find_chat_ids(self):
-        """최근 메시지에서 chat_id 후보를 찾습니다(설정 도우미)."""
+        """理쒓렐 硫붿떆吏?먯꽌 chat_id ?꾨낫瑜?李얠뒿?덈떎(?ㅼ젙 ?꾩슦誘?."""
         updates = self._request("getUpdates", json_body={"limit": 20})
 
         found = []
@@ -378,9 +377,9 @@ class TelegramNotifier:
         return found
 
     def send_message(self, text):
-        """HTML 메시지를 (필요하면 여러 개로) 보냅니다."""
+        """HTML 硫붿떆吏瑜?(?꾩슂?섎㈃ ?щ윭 媛쒕줈) 蹂대깄?덈떎."""
         if not self.config.configured:
-            raise TelegramError("텔레그램 설정(토큰/chat_id)이 없습니다.")
+            raise TelegramError("?붾젅洹몃옩 ?ㅼ젙(?좏겙/chat_id)???놁뒿?덈떎.")
 
         results = []
 
@@ -401,15 +400,15 @@ class TelegramNotifier:
         return results
 
     def send_photo(self, photo, caption=""):
-        """차트 이미지를 캡션과 함께 보냅니다."""
+        """李⑦듃 ?대?吏瑜?罹≪뀡怨??④퍡 蹂대깄?덈떎."""
         if not self.config.configured:
-            raise TelegramError("텔레그램 설정(토큰/chat_id)이 없습니다.")
+            raise TelegramError("?붾젅洹몃옩 ?ㅼ젙(?좏겙/chat_id)???놁뒿?덈떎.")
 
         if isinstance(photo, (str, Path)):
             path = Path(photo)
 
             if not path.is_file():
-                raise TelegramError(f"차트 파일이 없습니다: {path.name}")
+                raise TelegramError(f"李⑦듃 ?뚯씪???놁뒿?덈떎: {path.name}")
 
             payload = (path.name, path.read_bytes(), "image/png")
         else:
@@ -430,26 +429,26 @@ class TelegramNotifier:
 
 
 def photo_caption(row):
-    """차트 사진에 붙일 짧은 캡션."""
-    name = esc(row.get("종목명", "?"))
-    signal = esc(row.get("신호") or "신호 없음")
-    price = format_price(row.get("종가"))
+    """李⑦듃 ?ъ쭊??遺숈씪 吏㏃? 罹≪뀡."""
+    name = esc(row.get("醫낅ぉ紐?, "?"))
+    signal = esc(row.get("?좏샇") or "?좏샇 ?놁쓬")
+    price = format_price(row.get("醫낃?"))
     per = format_per(row.get("PER"))
-    day = esc(row.get("신호일") or "")
+    day = esc(row.get("?좏샇??) or "")
 
-    caption = f"<b>{name}</b> — {signal}\n종가 {price}원"
+    caption = f"<b>{name}</b> ??{signal}\n醫낃? {price}??
 
     if per != "-":
-        caption += f" · PER {per}"
+        caption += f" 쨌 PER {per}"
 
     if day:
-        caption += f"\n신호일 {day}"
+        caption += f"\n?좏샇??{day}"
 
     return caption[:1024]
 
 
 # =========================================================
-# 배치 연동
+# 諛곗튂 ?곕룞
 # =========================================================
 
 def notify_daily(
@@ -461,10 +460,10 @@ def notify_daily(
     notifier=None,
 ):
     """
-    배치 결과를 텔레그램으로 보냅니다.
+    諛곗튂 寃곌낵瑜??붾젅洹몃옩?쇰줈 蹂대깄?덈떎.
 
     Returns:
-        dict — {"sent": bool, "messages": int, "photos": int,
+        dict ??{"sent": bool, "messages": int, "photos": int,
                 "error": str|None, "skipped": str|None}
     """
     result = {
@@ -478,7 +477,7 @@ def notify_daily(
     config = config or TelegramConfig()
 
     if not config.configured:
-        result["skipped"] = "텔레그램 설정이 없습니다."
+        result["skipped"] = "?붾젅洹몃옩 ?ㅼ젙???놁뒿?덈떎."
         return result
 
     notifier = notifier or TelegramNotifier(config)
@@ -494,18 +493,18 @@ def notify_daily(
         result["error"] = str(error)
         return result
 
-    # 신호가 발생한 종목의 차트를 최대 N장 첨부
+    # ?좏샇媛 諛쒖깮??醫낅ぉ??李⑦듃瑜?理쒕? N??泥⑤?
     if send_photos and config.max_photos > 0:
         candidates = [
             row for row in records or []
-            if row.get("상태") == "완료"
-            and row.get("신호") in (BUY_LABEL, SELL_LABEL)
-            and row.get("차트")
+            if row.get("?곹깭") == "?꾨즺"
+            and row.get("?좏샇") in (BUY_LABEL, SELL_LABEL)
+            and row.get("李⑦듃")
         ]
 
         for row in candidates[: config.max_photos]:
             path = (Path(base_dir) if base_dir else Path(".")) / str(
-                row["차트"]
+                row["李⑦듃"]
             )
 
             try:
@@ -514,8 +513,8 @@ def notify_daily(
 
             except Exception as error:
                 logger.warning(
-                    "차트 전송 실패(%s): %s",
-                    row.get("종목명"),
+                    "李⑦듃 ?꾩넚 ?ㅽ뙣(%s): %s",
+                    row.get("醫낅ぉ紐?),
                     error,
                 )
 
